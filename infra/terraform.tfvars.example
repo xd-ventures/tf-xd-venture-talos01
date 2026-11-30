@@ -72,7 +72,6 @@ enable_firewall = false  # Set to true ONLY after verifying Tailscale access wor
 # argocd_enabled          = true
 # argocd_server_insecure  = true    # No TLS on the server; safe via Tailscale + port-forward
 # argocd_disable_admin    = false   # Set true after password rotation + SSO/extra accounts
-# argocd_deploy_guestbook = false   # Demo app to exercise the GitOps workflow
 # argocd_chart_version    = "9.7.1" # Pinned default; managed by Renovate
 
 # Shodan Network Monitoring (optional - alerts on accidental public exposure)

@@ -314,12 +314,6 @@ variable "argocd_disable_admin" {
   default     = false
 }
 
-variable "argocd_deploy_guestbook" {
-  description = "Deploy the ArgoCD guestbook example application to demonstrate GitOps workflow"
-  type        = bool
-  default     = false
-}
-
 # Shodan Network Monitoring Variables
 
 variable "shodan_api_key" {

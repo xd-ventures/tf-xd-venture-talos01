@@ -261,6 +261,10 @@ After PR is merged:
 
 Use the `gh` CLI for all GitHub operations. This is the preferred method for creating issues, PRs, and interacting with GitHub.
 
+When the workstation lacks a standalone `jq` binary, use the built-in
+`gh --jq` filter on JSON output (for example,
+`gh issue list --json number --jq '.[].number'`).
+
 ### Issue Management
 
 ```bash
