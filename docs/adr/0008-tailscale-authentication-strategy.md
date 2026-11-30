@@ -1,5 +1,7 @@
 # ADR-0008: Tailscale Authentication Strategy for Terraform
 
+> **Module amendment (2026-11-30).** In the extracted core each node gets its own single-use auth key. Its adapter supplies a node-scoped installation generation. A fresh generation cleans up stale registrations and requests a fresh key for that node. Peer names are supplied to cleanup to protect siblings. The current consumer still uses its single-node implementation pending the moves-only cutover. [ADR-0016](0016-module-extraction-and-two-repo-topology.md) · [Core implementation](https://github.com/xd-ventures/terraform-talos-cluster/pull/10)
+
 > **Note** (2026-07-06): Two amendments since acceptance:
 > 1. `tailscale_tailnet_key.talos` now sets `recreate_if_invalid = "never"` so
 >    hourly key expiry does not churn plans — see
