@@ -344,7 +344,7 @@ Restore is only as good as the backup. Know the boundary before you need it.
 
 | Asset | Backed up? | Where | Restore path |
 |-------|-----------|-------|--------------|
-| **etcd** (cluster state: workloads, secrets, RBAC, CRDs) | ✅ every 6 h | Primary: OVH bucket, `<cluster_name>/` prefix (zstd + age). Offsite: B2 `etcd/` (daily copy) | Scenario 7 |
+| **etcd** (cluster state: workloads, secrets, RBAC, CRDs) | ✅ every 6 h | Primary: OVH bucket, `<cluster_name>/` prefix (age, raw or zstd payload). Offsite: B2 `etcd/` (daily copy) | Scenario 7 |
 | **Talos machine secrets** (PKI, etcd/k8s CA) | ✅ (inside OpenTofu state) | OpenTofu state → offsite config bundle `config/<date>/config-bundle.tar.gz.age` | Scenario 8 |
 | **OpenTofu state, `terraform.tfvars`, `backend.tfvars`** | ✅ daily | Offsite config bundle | Scenario 8 |
 | **Repo / machine config source** | ✅ daily (git bundle) | Offsite config bundle (`repo.bundle`) | Scenario 8 |
@@ -381,8 +381,12 @@ is the single most important recovery path; it is the first drilled procedure
 ### Step 1: Fetch keys and the node endpoint
 
 ```bash
-# age identity for etcd snapshots — from custody, kept in the shell only.
-export AGE_SECRET_KEY='AGE-SECRET-KEY-1...'
+# Run in a private, memory-backed or encrypted session workspace.
+set -euo pipefail
+umask 077
+# Read the private identity without echo or shell history.
+read -rs -p "etcd snapshot age identity: " AGE_SECRET_KEY
+printf '\n'
 
 # Node API endpoint + talosconfig (identifiers are not committed — read them
 # from outputs, never hardcode them in a public doc). talosctl reaches the node
@@ -391,6 +395,10 @@ export TALOSCONFIG=$PWD/talosconfig
 tofu -chdir=infra output -raw talosconfig > "$TALOSCONFIG"
 NODE_IP=$(tofu -chdir=infra output -raw tailscale_device_ip)
 ```
+
+For a rehearsal, use the isolated scratch control-plane endpoint and its
+talosconfig for steps 4–6. Never use the production node or auth keys for a
+drill. Keep scratch nodes off the production tailnet.
 
 ### Step 2: Download the latest snapshot
 
@@ -411,21 +419,36 @@ BUCKET='<talos_backup_s3_bucket, from terraform.tfvars>'        # not an output 
 # Newest object under the cluster prefix (<cluster_name>/, from terraform.tfvars):
 LATEST=$(aws --endpoint-url "$OVH_S3" s3api list-objects-v2 --bucket "$BUCKET" \
   --prefix '<cluster_name>/' \
-  --query 'sort_by(Contents,&LastModified)[-1].Key' --output text)
-aws --endpoint-url "$OVH_S3" s3 cp "s3://$BUCKET/$LATEST" snapshot.zst.age
+  --query 'sort_by(Contents,&LastModified)[-1].Key' --output json | jq -er '.')
+aws --endpoint-url "$OVH_S3" s3 cp "s3://$BUCKET/$LATEST" snapshot.age
 ```
 
 If OVH itself is gone, pull from the offsite B2 copy instead (`etcd/` prefix,
 using the B2 read credentials from custody) — this is the Scenario 8 entry point.
 
-### Step 3: Decrypt and decompress to a raw etcd snapshot
+### Step 3: Decrypt and verify before resetting a node
+
+The pinned backup image can write raw etcd snapshots even with compression
+enabled (#368). Check the decrypted payload's zstd magic. Verify its embedded
+snapshot hash by restoring it with a compatible etcdutl into a new temporary
+directory before touching a node. Use an empty, private recovery directory.
 
 ```bash
-# age identity stays in memory (process substitution), never on disk.
-age -d -i <(printf '%s\n' "$AGE_SECRET_KEY") -o snapshot.zst snapshot.zst.age
-zstd -d snapshot.zst -o db.snapshot
-# db.snapshot is now the raw etcd snapshot (carries its integrity hash).
+set -euo pipefail
+umask 077
+age -d -i <(printf '%s\n' "$AGE_SECRET_KEY") -o snapshot.payload snapshot.age
+magic=$(od -An -tx1 -N4 snapshot.payload | tr -d '[:space:]')
+if [[ "$magic" == 28b52ffd ]]; then
+    zstd -d snapshot.payload -o db.snapshot
+else
+    mv snapshot.payload db.snapshot
+fi
+etcdutl snapshot restore db.snapshot --data-dir=etcd-restore-check
 ```
+
+A decryption, decompression or etcdutl error stops recovery. Retain the source
+backup and try another version. The verification directory contains live
+cluster secrets and belongs in the same protected scratch space as the snapshot.
 
 ### Step 4: Wipe etcd on the node (only if recovering in place)
 
@@ -581,7 +604,8 @@ sha256sum "$SCRATCH_MOUNT/drill-sentinel"
 > into a recovery capability (ADR-0018 decision 5).
 
 **Cadence**
-- **Quarterly** — Scenario 7 (etcd restore) into an isolated scratch cluster.
+- **Quarterly** — rotate through single-node etcd, three-member recovery, PV
+  data, and full-loss paths on isolated scratch infrastructure.
 - **At least annually** — Scenario 8 (full-loss recovery from the off-provider
   copy alone).
 
@@ -611,7 +635,7 @@ them before starting:
 | Date | Scenario | Environment | Result | Time to restore | Gaps found |
 |------|----------|-------------|--------|-----------------|------------|
 | 2026-07-11 | 7 (etcd) — mechanism | local `etcd` container (isolated scratch) | ✅ mechanism + data validated | ~3 min (restore sub-second) | full `bootstrap --recover-from` into a node still pending; needs operator age key + PCI creds — [report](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318#issuecomment-4948945642) |
-| _pending_ | 7 (etcd) — full | ephemeral OVH PCI VM | — | — | bootstrap-into-node rehearsal; best after #319 (render-from-Git) |
+| _pending_ | 7 (etcd) — full | ephemeral OVH PCI VM | — | — | bootstrap-into-node rehearsal and validation of GitOps workloads |
 
 ---
 
