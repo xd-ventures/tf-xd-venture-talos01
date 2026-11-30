@@ -106,3 +106,21 @@ Current exposure:
 - Strategy review and fact-check record, 2026-07-08/09
 - Related ADRs: ADR-0004 (storage strategy; superseded in part by decision 11 via #340), ADR-0012 (the redeploy habit this ADR ends), ADR-0016 (module boundary; e2e isolation the drill rules must respect), [ADR-0017](0017-multi-node-topology-fabric-and-endpoint.md) (Proposed; #310)
 - Tickets: #311 (this ADR), #316–#320 (implementation), #336 (ACL-as-code — moves the ACL from "backed up" to "rebuilt from Git"), #340 (reconciliation sweep)
+
+### Interim decision for filesystem PV backups (#361)
+
+Use independent full ZFS send streams for the single-node ZFS-LocalPV phase.
+Each export snapshots one volume and encrypts the stream for the offsite age
+recipient before uploading to a uniquely named object in the locked B2 bucket.
+This needs only the public key for backup. A full stream avoids an incremental
+restore chain crossing the bucket retention boundary. Transfer and staging
+space scale with each PV's allocated data. Local snapshots give crash
+consistency and applications can quiesce for stronger guarantees. The current
+procedure covers ZFS filesystem PVs; schedule and prove the daily RPO against
+the deployed inventory before treating it as achieved.
+
+Revisit capture at the PV/application layer or the storage backend's own S3
+export when the distributed storage trigger in decision 8 fires. Require an
+off-provider immutable copy, recovery to another provider and a measured
+restore drill as part of that selection. See the [backup and recovery
+procedure](../DISASTER_RECOVERY.md#pv-backup-and-restore).
