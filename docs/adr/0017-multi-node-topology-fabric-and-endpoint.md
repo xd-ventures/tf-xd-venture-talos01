@@ -92,6 +92,8 @@ The support-tier policy (ADR-0016 decision 7) is the enforcement mechanism: exac
 - **Per-node tailnet identity multiplies key/ACL surface**: per-node auth keys, device cleanup at N nodes (#312), and ACL-as-code (#336) are prerequisites, not niceties.
 - Benchmark-gated acceptance means fabric-specific defaults stay un-shipped until #333 lands (decision 2's guidance) — deliberate sequencing, not indecision.
 
+Cross-provider placement must also cover the cost of replication, image distribution and telemetry. Price each direction at its source, compare total monthly cost, and use the measured #342 site matrix for routing and overhead inputs. [Egress worksheet and measurement protocol](../guides/CROSS_PROVIDER_NETWORK.md)
+
 ## References
 
 - Fact-check records, 2026-07-08/09: etcd Tuning/FAQ/Performance and OpenShift etcd practices (latency envelope, tuning rules, metric thresholds); Tailscale userspace/wireguard-go and Talos-extension netstack default; KubeSpan mechanics and discovery-service licensing; Cilium×WireGuard-fabric compatibility (siderolabs/talos#9043, #11235 — host routing is the breaking component); talos#9605 (advertisedSubnets needs reboot); Sidero discussions #7187/#9942 (no in-place demotion); provider footprints and private-network scoping (Cherry, Latitude.sh, Vultr, Hetzner, servers.com)
