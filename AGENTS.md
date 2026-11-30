@@ -404,3 +404,17 @@ For static analysis of terraform/opentofu code use tflint (in addition to terraf
 - Document both the problem and the solution to prevent repetition
 - Add to relevant section (Mermaid CLI issues → Diagrams section, Git issues → Workflow section, etc.)
 - This applies to ALL tools: Mermaid CLI, AWS CLI, kubectl, Terraform, Git, npm, Python tools, etc.
+
+### Recovering a missing Helm state binding
+
+If a plan proposes creating Argo CD and Helm reports `cannot re-use a name
+that is still in use`, inspect the release and the kubeconfig renewal in that
+apply. Once CI can authenticate, import `argocd/argocd` into
+`helm_release.argocd[0]` and review the plan before applying. Remove any
+one-time import block after a clean drift check so a fresh cluster can install
+the release. See #370 and #449.
+
+If `gh run view --log` produces empty output, get the job ID from
+`gh run view RUN_ID --json jobs` and read the job log with
+`gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
+lines to the diagnostics needed because plan logs can contain identifiers.
