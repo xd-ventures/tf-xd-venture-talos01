@@ -222,7 +222,7 @@ for any Jobs that use `nsenter` or `hostPID`.
 |---------|--------|----------|
 | System disk failure | Cluster down | Reinstall via Terraform (~15 min) |
 | Data disk failure | ZFS handles it | Replace disk, resilver |
-| Both disks fail | Full cluster loss | Reprovision the node, recover etcd from an encrypted snapshot and restore datasets from their off-box copies |
+| Both disks fail | Full cluster loss | Reprovision the node and recover etcd from a verified encrypted snapshot. Dataset recovery requires an off-box copy made before the loss. Issue [#361](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/361) tracks PV backup. |
 | Tailscale outage | No admin access | Emergency: disable firewall via iKVM |
 | Network partition | Workloads affected | Automatic recovery on reconnect |
 
