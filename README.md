@@ -17,7 +17,9 @@ Infrastructure-as-Code for deploying a production-ready Talos Kubernetes cluster
 - **GitOps Ready**: ArgoCD integration for application deployment
 - **Automated Bootstrapping**: Single `tofu apply` provisions the cluster, including ZFS pool creation (when enabled)
 
-> **Scope**: This project deploys a single-node cluster on one dedicated server. Version upgrades trigger a full reinstall with planned downtime (~15-30 minutes). Designed for development, homelab, and small-team production workloads where maintenance windows are acceptable. See [ADR-0012](docs/adr/0012-single-node-destructive-upgrades.md) for the multi-node upgrade path.
+The persistent cluster runs on one dedicated server. With `upgrade_mode = "upgrade"`, OpenTofu stages Talos version and extension changes in place, preserving etcd and ZFS across the reboot. The default `reinstall` mode reprovisions the disks. Check the current mode and the planned actions before changing either the image or mode. [Upgrade lifecycle](docs/adr/0013-upgrade-lifecycle-architecture.md) · [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
+
+The consumer under `infra/` currently calls this repository's bare-metal module. A separate VM configuration supports disposable multi-node testing. ADR-0016 sets the conditions for switching to a signed, exact-pinned external module release. [Module boundaries and migration](docs/adr/0016-module-extraction-and-two-repo-topology.md)
 
 ## Architecture Overview
 
@@ -128,6 +130,8 @@ See the [Tailscale Terraform provider docs](https://tailscale.com/kb/1210/terraf
 
 ### 2. Configure Variables
 
+Run the OpenTofu and tfvars commands below from `infra/`. Run `make` targets from the repository root.
+
 ```bash
 cp terraform.tfvars.example terraform.tfvars
 # Edit terraform.tfvars with your values
@@ -137,7 +141,6 @@ Key variables:
 ```hcl
 ovh_subsidiary     = "FR"                    # OVH region
 cluster_name       = "talos-cluster"         # Cluster name
-talos_version      = "v1.12.0"               # Talos version
 tailscale_hostname = "talos-cluster"         # Tailscale hostname
 tailscale_tailnet  = "tail12345"             # Your tailnet name
 ```
@@ -154,7 +157,7 @@ tofu init -backend-config=backend.tfvars
 # Import your existing dedicated server into state (one-time step).
 # Find the service name (e.g. ns1234567.ip-10-20-30.eu) in the OVH control
 # panel or via: GET /dedicated/server on api.ovh.com/console
-tofu import ovh_dedicated_server.talos01 <service_name>
+tofu import module.talos.ovh_dedicated_server.talos01 <service_name>
 
 tofu plan
 tofu apply
@@ -300,50 +303,16 @@ Once created, the pool is automatically imported on every boot by the `ext-zpool
 
 ```
 .
-├── main.tf                 # OVH server + reinstall task
-├── talos.tf                # Talos configuration and bootstrap
-├── tailscale.tf            # Tailscale provider and auth key
-├── firewall.tf             # Network firewall rules
-├── argocd.tf               # ArgoCD deployment (optional)
-├── shodan.tf               # Shodan exposure monitoring (optional)
-├── variables.tf            # Input variables
-├── outputs.tf              # Output values
-├── versions.tf             # Provider versions
-├── backend.tf              # Remote state configuration
-├── Makefile                # Common tasks (deploy, test suites, kubeconfig)
-├── .mcp.json               # MCP server config (iKVM console access)
-├── terraform.tfvars.example # Example configuration
-├── backend.tfvars.example  # Example backend configuration
-├── .env.example            # Example credential env vars (direnv)
-├── templates/
-│   ├── cilium-install-job.yaml.tftpl  # Cilium CNI install manifest
-│   └── zfs-pool-job.yaml.tftpl        # ZFS pool setup Job
-├── docs/
-│   ├── README.md           # Documentation index
-│   ├── ARCHITECTURE.md     # Detailed architecture
-│   ├── OPERATIONS_RUNBOOK.md # Operational procedures
-│   ├── DISASTER_RECOVERY.md  # Recovery scenarios
-│   ├── SECRET_ROTATION.md  # Credential rotation
-│   ├── TESTING_STRATEGY.md # Validation procedures
-│   ├── guides/
-│   │   ├── OVH_BYOI_GUIDE.md             # OVH installation specifics
-│   │   ├── OVH_CONFIG_DRIVE_REFERENCE.md # Config drive internals
-│   │   └── CONSOLE_ACCESS.md             # iKVM/IPMI/rescue access
-│   ├── incidents/
-│   │   └── 2026-02-config-drive-yaml-parse.md  # RCA
-│   └── adr/                # Architecture Decision Records
-└── scripts/
-    ├── cluster_checks.py     # TAP cluster validation harness (make test)
-    ├── checks/               # Check suite modules (smoke/config/storage/security)
-    ├── tailscale-device-cleanup.py  # Stale device cleanup on reinstall
-    ├── validate-templates.py # Render + validate template YAML (CI)
-    ├── extract_helm_releases.py     # Helm release list for SBOM
-    ├── inspect-config-drive.sh      # Find/mount config drive in rescue mode
-    ├── ovh-server-status.sh  # Check server status
-    ├── ovh-rescue-boot.sh    # Boot to rescue mode
-    ├── ovh-normal-boot.sh    # Restore normal boot
-    ├── ovh-ipmi-access.sh    # Request IPMI/KVM console access
-    └── ovh-wait-task.sh      # Poll an OVH task until completion
+├── infra/                     # Consumer root, backend, provider config, Argo CD and backup storage
+│   └── clusters/vm-e2e/        # Disposable OVH Public Cloud cluster with separate state
+├── modules/talos-cluster/      # Dedicated server, config drive, Talos and Tailscale lifecycle
+│   ├── templates/              # Cilium, ZFS and etcd backup manifests
+│   └── scripts/                # Per-server Tailscale device cleanup
+├── modules/talos-cluster-vm/   # Multi-node OpenStack VM fixture
+├── gitops/                    # Kubernetes applications and storage configuration
+├── scripts/                   # Cluster checks, rescue and verification tools
+├── docs/                      # Decisions, operations and disaster recovery
+└── Makefile                   # Run from the repository root
 ```
 
 ## Security Model
@@ -428,7 +397,7 @@ tofu apply
 # Add to talos_extensions list
 talos_extensions = ["siderolabs/iscsi-tools"]
 
-# Apply - triggers reinstall with new schematic
+# Apply the reviewed plan using the configured upgrade mode.
 tofu apply
 ```
 
@@ -438,7 +407,7 @@ Inline-manifest content changes (the Cilium install Job, the ZFS pool Job — e.
 
 > [!NOTE]
 > certSANs and extraHostEntries changes still trigger a full reinstall — they are part
-> of the reinstall trigger (see `triggers_replace` in `main.tf` for the authoritative
+> of the reinstall trigger (see `triggers_replace` in `modules/talos-cluster/main.tf` for the authoritative
 > list of what does and does not reinstall).
 
 ## Troubleshooting
