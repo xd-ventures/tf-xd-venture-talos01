@@ -300,13 +300,22 @@ variable "zfs_pool_disks" {
 }
 
 variable "ephemeral_max_size" {
-  description = "Maximum size for the Talos EPHEMERAL partition. Limits /var to free disk space for ZFS. Only applied on fresh installs."
+  description = "EPHEMERAL provisioning limit. Use an absolute cap such as 100GiB, or reserve free space for ZFS on Talos 1.13+ with -50GiB or -25%. Applies when the partition is first created."
   type        = string
   default     = "100GiB"
 
   validation {
-    condition     = can(regex("^[0-9]+(MiB|GiB|TiB)$", var.ephemeral_max_size))
-    error_message = "ephemeral_max_size must be a number followed by a Talos size unit (MiB, GiB, or TiB), e.g. \"100GiB\"."
+    condition     = can(regex("^(-?[1-9][0-9]*(MiB|GiB|TiB)|-([1-9]|[1-9][0-9])%)$", var.ephemeral_max_size))
+    error_message = "Use a positive cap (100GiB), a negative reserve (-50GiB), or a reserve between -1% and -99%."
+  }
+
+  validation {
+    condition = !startswith(var.ephemeral_max_size, "-") || try(
+      tonumber(split(".", trimprefix(var.talos_version, "v"))[0]) > 1 ||
+      (split(".", trimprefix(var.talos_version, "v"))[0] == "1" && tonumber(split(".", var.talos_version)[1]) >= 13),
+      false
+    )
+    error_message = "Negative EPHEMERAL limits require Talos v1.13.0 or later."
   }
 }
 
