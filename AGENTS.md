@@ -265,6 +265,10 @@ When the workstation lacks a standalone `jq` binary, use the built-in
 `gh --jq` filter on JSON output (for example,
 `gh issue list --json number --jq '.[].number'`).
 
+On older GitHub CLI releases, `gh pr edit` may fail while querying retired
+classic project cards. Update the description with the REST endpoint via
+`gh api -X PATCH repos/{owner}/{repo}/pulls/<number> -F body=@body.md`.
+
 ### Issue Management
 
 ```bash

@@ -315,6 +315,7 @@ variable "argocd_disable_admin" {
 }
 
 # Compatibility with existing deployment tfvars while guestbook moves to Git.
+# tflint-ignore: terraform_unused_declarations
 variable "argocd_deploy_guestbook" {
   description = "Deprecated. The GitOps root reconciles the guestbook. Remove this setting from tfvars."
   type        = bool
