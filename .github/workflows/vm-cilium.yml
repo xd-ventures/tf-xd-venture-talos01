@@ -52,6 +52,9 @@ jobs:
           base64encode(templatefile("job.tftpl", {cilium_version=var.cilium_version, cilium_cli_image=var.cilium_cli_image}))
           HCL
           chart=$(echo 'var.cilium_version' | tofu -chdir="$work" console | tr -d '"')
+          installer=$(echo 'var.cilium_cli_image' | tofu -chdir="$work" console | tr -d '"')
+          echo "VM installer image: $installer"
+          docker run --rm "$installer" sh -ec 'cilium version --client; kubectl version --client'
           for revision in 1 2; do
             kubectl apply -f "$work/jobs.yaml"
             if ! kubectl -n kube-system wait --for=condition=complete job/cilium-install job/cilium-install-cleanup --timeout=6m; then
@@ -60,6 +63,9 @@ jobs:
               kubectl -n kube-system logs job/cilium-install-cleanup || true
               exit 1
             fi
+            for job in cilium-install cilium-install-cleanup; do
+              test "$(kubectl -n kube-system get job "$job" -o jsonpath='{.spec.template.spec.containers[0].image}')" = "$installer"
+            done
             kubectl -n kube-system get secret "sh.helm.release.v1.cilium.v$revision" -o jsonpath='{.metadata.labels.status}' | grep -Fx deployed
             kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[?(@.name=="cilium-agent")].image}' | grep -F ":v$chart@"
             kubectl wait --for=delete clusterrolebinding/cilium-installer --timeout=45s
