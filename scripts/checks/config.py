@@ -25,7 +25,7 @@ import json
 import re
 import time
 
-from checks import CheckContext, run_kubectl, run_talosctl
+from checks import CheckContext, check_talos_version, run_kubectl, run_talosctl
 from checks.tap import TAPProducer
 
 
@@ -40,19 +40,9 @@ def run(ctx: CheckContext, tap: TAPProducer) -> None:
         )
         return
     tap.ok("Talos API responds after bootstrap")
-    version_output = result.stdout.strip()
 
     # 2. Version matches
-    if ctx.talos_version and ctx.talos_version in version_output:
-        tap.ok(f"Talos version matches {ctx.talos_version}")
-    elif not ctx.talos_version:
-        tap.skip("Talos version matches expected", reason="CHECK_TALOS_VERSION not set")
-    else:
-        tap.not_ok(
-            f"Talos version matches {ctx.talos_version}",
-            expected=ctx.talos_version,
-            actual=version_output,
-        )
+    check_talos_version(tap, ctx.talos_version, result.stdout)
 
     # 3. Extensions loaded
     _check_extensions(ctx, tap)

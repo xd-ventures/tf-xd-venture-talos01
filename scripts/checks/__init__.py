@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
+from checks.tap import TAPProducer
+
 # Validation patterns
 _HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9._:-]+$")
 _VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+")
@@ -344,6 +346,21 @@ def check_port_closed(host: str, port: int, timeout: float = 5) -> bool:
             return False
     except (OSError, ConnectionRefusedError, ConnectionResetError):
         return True
+
+
+def check_talos_version(tap: TAPProducer, expected: str, output: str) -> None:
+    """Compare the tag of the one server selected by run_talosctl."""
+    if not expected:
+        tap.skip("Talos version matches expected", reason="CHECK_TALOS_VERSION not set")
+        return
+
+    server_output = output.partition("Server:")[2]
+    tags = re.findall(r"^[ \t]*Tag:[ \t]+(\S+)[ \t]*$", server_output, re.MULTILINE)
+    description = f"Talos version matches {expected}"
+    if tags == [f"v{expected.removeprefix('v')}"]:
+        tap.ok(description)
+    else:
+        tap.not_ok(description, expected=expected, actual=", ".join(tags) or "missing server tag")
 
 
 def run_talosctl(ctx: CheckContext, *args: str, timeout: int = 30) -> subprocess.CompletedProcess:

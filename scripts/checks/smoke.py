@@ -13,7 +13,7 @@ Test plan:
   4. Talos node reports Running stage
 """
 
-from checks import CheckContext, run_talosctl, wait_for_port
+from checks import CheckContext, check_talos_version, run_talosctl, wait_for_port
 from checks.tap import TAPProducer
 
 TALOS_API_PORT = 50000
@@ -56,17 +56,7 @@ def run(ctx: CheckContext, tap: TAPProducer) -> None:
         return
 
     # 3. Version matches
-    version_output = result.stdout.strip()
-    if ctx.talos_version and ctx.talos_version in version_output:
-        tap.ok(f"Talos version matches {ctx.talos_version}")
-    elif not ctx.talos_version:
-        tap.skip("Talos version matches expected", reason="CHECK_TALOS_VERSION not set")
-    else:
-        tap.not_ok(
-            f"Talos version matches {ctx.talos_version}",
-            expected=ctx.talos_version,
-            actual=version_output,
-        )
+    check_talos_version(tap, ctx.talos_version, result.stdout)
 
     # 4. Machine stage is Running
     result = run_talosctl(
