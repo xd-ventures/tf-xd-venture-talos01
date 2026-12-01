@@ -130,7 +130,20 @@ spec:
           containers:
             - name: verify
               image: ${verify_image}
+              workingDir: /tmp
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                seccompProfile:
+                  type: RuntimeDefault
+                capabilities:
+                  drop: ["ALL"]
               env:
+                - name: HOME
+                  value: /tmp
                 - name: AWS_ENDPOINT_URL
                   value: "${s3_endpoint}"
                 - name: AWS_DEFAULT_REGION
@@ -147,7 +160,6 @@ spec:
                 # only (never written outside tmpfs); see ADR-0018 for the
                 # custody trade-off discussion.
                 - |
-                  apk add --no-cache aws-cli age zstd coreutils >/dev/null
                   aws configure set default.s3.addressing_style path
                   LATEST=$(aws s3api list-objects-v2 --bucket "${bucket}" \
                     --prefix "${cluster_name}/" \
