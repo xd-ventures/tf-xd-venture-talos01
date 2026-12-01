@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -23,6 +24,15 @@ def changed_fields(change):
     if not isinstance(before, dict) or not isinstance(after, dict):
         return []
     return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+
+
+def declared_moves():
+    path = Path(__file__).resolve().parents[1] / "modules/talos-cluster/moved.tf"
+    # This one-time gate reads the same simple static addresses as OpenTofu.
+    pairs = re.findall(r"moved\s*\{\s*from\s*=\s*(\S+)\s+to\s*=\s*(\S+)\s*\}", path.read_text())
+    if len(pairs) != 11:
+        raise ValueError("The migration must declare the 11 reviewed production resource moves")
+    return {(f"module.talos.{previous}", f"module.talos.{new}") for previous, new in pairs}
 
 
 def check_moves(plan):
@@ -42,11 +52,9 @@ def check_moves(plan):
             errors.append(f"output.{name} {change['actions']}")
     if errors:
         raise ValueError("Move gate rejected planned changes:\n" + "\n".join(errors))
-    if not moves:
-        raise ValueError("Expected the existing consumer's state-address moves")
+    if set(moves) != declared_moves():
+        raise ValueError("Plan must contain exactly the 11 reviewed source and destination address pairs")
     for previous, address in sorted(moves):
-        if not previous.startswith("module.talos.") or not address.startswith("module.talos.module."):
-            raise ValueError("Unexpected move outside the Talos module")
         print(f"{previous} -> {address}")
     print(f"Verified {len(moves)} moves. 0 to add, 0 to change, 0 to destroy.")
 
