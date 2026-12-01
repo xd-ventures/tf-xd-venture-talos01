@@ -13,6 +13,7 @@ Usage:
 
 import glob
 import json
+from pathlib import Path
 import re
 import sys
 
@@ -27,9 +28,9 @@ def extract_helm_releases(tf_dir: str = ".") -> tuple[list[dict], list[dict]]:
     """
     releases = []
     skipped = []
-    variables = _extract_variable_defaults(tf_dir)
 
     for tf_file in sorted(glob.glob(f"{tf_dir}/**/*.tf", recursive=True)):
+        variables = _extract_variable_defaults(Path(tf_file).parent)
         with open(tf_file) as f:
             content = f.read()
 
@@ -75,34 +76,40 @@ def extract_helm_releases(tf_dir: str = ".") -> tuple[list[dict], list[dict]]:
 
 
 def extract_inline_images(tf_dir: str = ".") -> list[dict]:
-    """Extract container image references from .tftpl template files.
-
-    Resolves Terraform variable interpolations using variable defaults.
-    """
-    variables = _extract_variable_defaults(tf_dir)
-    images = []
-
-    for tftpl in sorted(glob.glob(f"{tf_dir}/**/templates/*.tftpl", recursive=True)):
-        with open(tftpl) as f:
-            content = f.read()
-
-        for match in re.finditer(r"image:\s*(\S+)", content):
-            raw = match.group(1).strip("\"'")
-            resolved = _resolve_interpolations(raw, variables)
-            if resolved and "${" not in resolved:
-                images.append({
-                    "image": resolved,
-                    "source_file": tftpl,
-                })
-
-    # Deduplicate by image
-    seen = set()
-    unique = []
-    for img in images:
-        if img["image"] not in seen:
-            seen.add(img["image"])
-            unique.append(img)
-    return unique
+    """Resolve image fields through the templatefile input map at each call site."""
+    images = {}
+    for filename in sorted(glob.glob(f"{tf_dir}/**/templates/*.tftpl", recursive=True)):
+        template = Path(filename)
+        module = template.parent.parent
+        fields = re.findall(r"^\s*image:\s*(\S+)", template.read_text(), re.MULTILINE)
+        if not fields:
+            continue
+        defaults = _extract_variable_defaults(module)
+        path = "${path.module}/" + template.relative_to(module).as_posix()
+        call = re.compile(
+            rf'templatefile\(\s*"{re.escape(path)}"\s*,\s*\{{(.*?)\}}\s*\)', re.DOTALL
+        )
+        calls = [
+            body for tf in sorted(module.glob("*.tf"))
+            for body in call.findall(tf.read_text())
+        ]
+        for field in fields:
+            raw = field.strip("\"'")
+            if "${" in raw and not calls:
+                raise ValueError(f"{filename}: cannot locate templatefile inputs")
+            for body in calls or [""]:
+                bindings = {}
+                for key, literal, variable in re.findall(
+                    r'^\s*(\w+)\s*=\s*(?:"([^"\n]+)"|var\.(\w+))\s*,?\s*(?:#.*)?$',
+                    body, re.MULTILINE,
+                ):
+                    if literal or variable in defaults:
+                        bindings[key] = literal or defaults[variable]
+                image = _resolve_interpolations(raw, bindings)
+                if "${" in image:
+                    raise ValueError(f"{filename}: unresolved image expression {raw}")
+                images.setdefault(image, {"image": image, "source_file": filename})
+    return list(images.values())
 
 
 def _extract_string(body: str, key: str) -> str | None:
@@ -122,10 +129,10 @@ def _extract_version(body: str, variables: dict) -> str | None:
     return _extract_string(body, "version")
 
 
-def _extract_variable_defaults(tf_dir: str) -> dict:
-    """Extract variable default values from all .tf files."""
+def _extract_variable_defaults(tf_dir: Path) -> dict:
+    """Read string defaults in one module, excluding child modules."""
     defaults = {}
-    for tf_file in sorted(glob.glob(f"{tf_dir}/**/*.tf", recursive=True)):
+    for tf_file in sorted(tf_dir.glob("*.tf")):
         with open(tf_file) as f:
             content = f.read()
 
@@ -170,6 +177,9 @@ if __name__ == "__main__":
             f"(not a literal or variable default); it will be MISSING from the SBOM",
             file=sys.stderr,
         )
+
+    if skipped_helm_releases:
+        raise SystemExit(1)
 
     json.dump(result, sys.stdout, indent=2)
     print()

@@ -14,6 +14,8 @@ on:
       - '**/templates/**'
       - 'requirements*.txt'
       - 'scripts/extract_helm_releases.py'
+      - 'scripts/container_sbom.py'
+      - 'infra/.terraform.lock.hcl'
       - '.github/workflows/sbom.yml'
   release:
     types: [published]
@@ -25,7 +27,7 @@ jobs:
   sbom:
     name: Generate SBOMs
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: write
 
@@ -81,97 +83,11 @@ jobs:
             exit 1
           fi
 
-      # --- Extract all image references ---
-      - name: Extract Helm releases and inline images
-        id: extract
+      - name: Generate complete container SBOMs
         run: |
+          python3 -m pip install --constraint requirements-lock.txt PyYAML
           python3 scripts/extract_helm_releases.py . > sbom-output/inventory.json
-          cat sbom-output/inventory.json
-
-          HELM_COUNT=$(python3 -c "import json; print(len(json.load(open('sbom-output/inventory.json'))['helm_releases']))")
-          INLINE_COUNT=$(python3 -c "import json; print(len(json.load(open('sbom-output/inventory.json'))['inline_images']))")
-          echo "helm_count=$HELM_COUNT" >> "$GITHUB_OUTPUT"
-          echo "inline_count=$INLINE_COUNT" >> "$GITHUB_OUTPUT"
-
-      # --- Helm chart image SBOMs ---
-      - name: Helm chart image SBOMs
-        if: steps.extract.outputs.helm_count != '0'
-        run: |
-          set -euo pipefail
-
-          python3 << 'PYEOF'
-          import json, subprocess, re, sys
-
-          data = json.load(open("sbom-output/inventory.json"))
-          all_images = []
-
-          for rel in data["helm_releases"]:
-              name = rel["name"]
-              repo = rel["repository"]
-              chart = rel["chart"]
-              version = rel["version"]
-              print(f"\n=== {name}: {chart} v{version} ===")
-
-              repo_alias = name.replace("-", "_")
-              subprocess.run(["helm", "repo", "add", repo_alias, repo],
-                             capture_output=True, check=True)
-
-              result = subprocess.run(
-                  ["helm", "template", name, f"{repo_alias}/{chart}", "--version", version],
-                  capture_output=True, text=True,
-              )
-              if result.returncode != 0:
-                  print(f"WARNING: helm template failed: {result.stderr}", file=sys.stderr)
-                  continue
-
-              images = set(re.findall(r"image:\s*[\"']?([^\s\"']+)[\"']?", result.stdout))
-              for img in sorted(images):
-                  print(f"  {img}")
-                  all_images.append({"release": name, "image": img})
-
-          with open("sbom-output/helm-images.json", "w") as f:
-              json.dump(all_images, f, indent=2)
-          print(f"\nTotal: {len(all_images)} images from Helm charts")
-          PYEOF
-
-          # Scan each unique image
-          python3 -c "
-          import json
-          data = json.load(open('sbom-output/helm-images.json'))
-          seen = set()
-          for entry in data:
-              if entry['image'] not in seen:
-                  seen.add(entry['image'])
-                  print(entry['image'])
-          " | while IFS= read -r IMAGE; do
-            SAFE=$(echo "$IMAGE" | tr '/:@' '___')
-            echo "Scanning: $IMAGE"
-            trivy image "$IMAGE" \
-              --format cyclonedx \
-              --output "sbom-output/helm-${SAFE}.cdx.json" \
-              --list-all-pkgs \
-              --quiet 2>/dev/null || echo "WARNING: scan failed for $IMAGE"
-          done
-
-      # --- Inline manifest image SBOMs ---
-      - name: Inline manifest image SBOMs
-        if: steps.extract.outputs.inline_count != '0'
-        run: |
-          set -euo pipefail
-          python3 -c "
-          import json
-          data = json.load(open('sbom-output/inventory.json'))
-          for entry in data['inline_images']:
-              print(entry['image'])
-          " | while IFS= read -r IMAGE; do
-            SAFE=$(echo "$IMAGE" | tr '/:@' '___')
-            echo "Scanning: $IMAGE"
-            trivy image "$IMAGE" \
-              --format cyclonedx \
-              --output "sbom-output/inline-${SAFE}.cdx.json" \
-              --list-all-pkgs \
-              --quiet 2>/dev/null || echo "WARNING: scan failed for $IMAGE"
-          done
+          python3 scripts/container_sbom.py sbom-output
 
       # --- Terraform provider inventory ---
       # Root .tf moved to infra/ in #357 and the orphaned root lockfile was
@@ -212,10 +128,7 @@ jobs:
 
           packages = []
           for sbom_file in sorted(glob.glob("sbom-output/*.cdx.json")):
-              try:
-                  sbom = json.load(open(sbom_file))
-              except json.JSONDecodeError:
-                  continue
+              sbom = json.load(open(sbom_file))
               for component in sbom.get("components", []):
                   purl = component.get("purl")
                   if purl:
@@ -233,8 +146,7 @@ jobs:
                   unique.append(p)
 
           if not unique:
-              print("No packages to submit.")
-              raise SystemExit(0)
+              raise SystemExit("No packages to submit")
 
           payload = {
               "version": 0,

@@ -471,3 +471,12 @@ If a Trivy job fails inside the release installer or dflook receives an
 expired release-download redirect (HTTP 618), inspect the failing step and
 retry the failed job with `gh run rerun RUN_ID --failed`. Preserve scan
 failures from actual findings for remediation.
+
+The container SBOM job resolves image aliases at each local `templatefile`
+call and scans the image defaults from its owning module. To inspect the
+inputs locally, run `python3 scripts/extract_helm_releases.py .`. For pinned
+Helm charts, verify the archive against the configured repository index.
+GitHub can cache a redirect past its signed URL expiry (HTTP 618). Retry the
+original release asset URL with a fresh query parameter and verify the same
+digest. A chart render or image scan failure stops publication. A manual run
+on a feature branch produces review artifacts without submitting a snapshot.
