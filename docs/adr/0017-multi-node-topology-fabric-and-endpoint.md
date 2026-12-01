@@ -11,6 +11,15 @@ activates), changes this Status to Accepted, and updates the README index row �
 status-flip edit is the sanctioned exception to the append-only ADR rule, mirroring
 the amendment-note precedent.
 
+### Cilium MTU clarification, 2026-12-01
+
+The 1,230-byte target in decision 1 is the IPv4 **Pod route MTU**. The
+Tailscale TUN interface defaults to 1,280 bytes. For the proposed fabric,
+pass `MTU=1280` to Cilium's Helm chart. Cilium then subtracts the 50 bytes
+for IPv4 VXLAN. Passing `MTU=1230` subtracts the encapsulation overhead
+a second time and calculates a 1,180-byte route. A different underlay or
+address family needs its own measured packet budget. [Tailscale TUN default](https://github.com/tailscale/tailscale/blob/3ec5be3f510f74738179c1023468343a62a7e00f/net/tstun/mtu.go#L76-L80) · [Cilium Helm setting](https://docs.cilium.io/en/stable/helm-reference/) · [Cilium v1.20.5 route calculation](https://github.com/cilium/cilium/blob/v1.20.5/pkg/mtu/mtu.go) · [Module correction and guest test](https://github.com/xd-ventures/terraform-talos-cluster/pull/67)
+
 ### Provider boot evidence, 2026-12-01
 
 The July check established that both providers offer an iPXE path to Talos Image Factory. Booting an hourly node, applying its machine configuration, reaching it over Tailscale, rebooting from disk and verifying teardown are still pending for both providers.
