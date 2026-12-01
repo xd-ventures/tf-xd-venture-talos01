@@ -97,6 +97,7 @@ enable_firewall = false  # Set to true ONLY after verifying Tailscale access wor
 # zfs_pool_enabled    = true
 # zfs_pool_name       = "tank"
 # zfs_pool_mount_point = "/var/mnt/data"
+# ephemeral_max_size = "-25%" # Talos 1.13+: reserve disk space for ZFS at first provisioning
 # zfs_pool_disks = [
 #   { device = "/dev/nvme0n1", partition = 3 },  # Third partition on OS disk
 #   { device = "/dev/nvme1n1", partition = 1 },  # First partition on data disk
