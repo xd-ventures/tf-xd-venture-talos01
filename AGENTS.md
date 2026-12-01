@@ -434,6 +434,13 @@ lines to the diagnostics needed because plan logs can contain identifiers.
 
 `talosctl version --short` prints a tag for both the client and the server. In cluster checks, compare the complete tag under `Server:` with the expected release. The Actions runner downloads a client at the expected release even when the node runs another version.
 
+### Talos image signature checks
+
+`talosctl image pull` can reuse a cached image. Use the authenticated
+`machine.ImageService/Verify` API to check the node's signer decision
+for a cached reference during a try-mode policy rehearsal. See
+[the image verification guide](docs/guides/IMAGE_VERIFICATION.md).
+
 ### Talos etcd listener changes
 
 Talos 1.13 applies `.cluster.etcd.extraArgs` to the stored machine config
