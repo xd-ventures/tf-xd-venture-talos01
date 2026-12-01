@@ -25,6 +25,10 @@
 |----------|-------------|
 | [Config Drive YAML Parse Outage](incidents/2026-02-config-drive-yaml-parse.md) | RCA for 12-day outage caused by OVH cleartext escape processing |
 
+## Project assurance
+
+[OpenSSF Best Practices evidence](guides/OPENSSF_BEST_PRACTICES.md) maps public evidence and outstanding maintainer checks to the passing questionnaire.
+
 ## Architecture Decision Records
 
 See [adr/README.md](adr/README.md) for the full ADR index.

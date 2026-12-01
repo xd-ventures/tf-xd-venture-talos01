@@ -4,6 +4,7 @@
 [![PR Validation](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/pr-validation.yml/badge.svg?event=pull_request)](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/pr-validation.yml)
 [![CodeQL](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/codeql.yml/badge.svg)](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/xd-ventures/tf-xd-venture-talos01/badge)](https://scorecard.dev/viewer/?uri=github.com/xd-ventures/tf-xd-venture-talos01)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12196/badge)](https://www.bestpractices.dev/en/projects/12196/passing)
 [![OpenTofu](https://img.shields.io/badge/OpenTofu-%3E%3D1.10.0-blue.svg)](https://opentofu.org/)
 
 Infrastructure-as-Code for deploying a production-ready Talos Kubernetes cluster on OVH dedicated servers.
