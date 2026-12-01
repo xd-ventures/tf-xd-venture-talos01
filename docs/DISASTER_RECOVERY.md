@@ -349,10 +349,11 @@ Restore is only as good as the backup. Know the boundary before you need it.
 | **OpenTofu state, `terraform.tfvars`, `backend.tfvars`** | ✅ daily | Offsite config bundle | Scenario 8 |
 | **Repo / machine config source** | ✅ daily (git bundle) | Offsite config bundle (`repo.bundle`) | Scenario 8 |
 | **Workloads / add-ons** | ⤴️ rebuilt from Git (not backed up as data) | Git (ArgoCD app-of-apps once #319 lands) | GitOps re-sync |
-| **ZFS-LocalPV filesystem data** | On demand, per successful export | Encrypted full stream under B2 `pv/<volume-handle>/` | [PV restore](#pv-backup-and-restore) |
+| **ZFS-LocalPV filesystem data** | Daily for bound filesystem claims, or on demand | Encrypted full stream under B2 `pv/<volume-handle>/` | [PV restore](#pv-backup-and-restore) |
 
-A recreated mirror starts empty. Path (c) has been rehearsed with a disposable claim. Until a daily exporter
-is enabled, check each PV's latest export before relying on its recoverability.
+A recreated mirror starts empty. Path (c) has been rehearsed with a disposable claim. The Offsite Backup workflow
+exports bound filesystem claims daily and reports successful/failed counts.
+Check the timestamp under each volume handle before using a backup for recovery.
 
 The keys that decrypt the backups live in operator custody (password manager +
 offline media, ADR-0018 decision 4), **never** in state, CI, or this repo:
@@ -622,8 +623,8 @@ using the current offsite age public key and delete-less, bucket-scoped B2
 writer. Verify Object Lock and default retention on the destination bucket
 with its administrator before first use. Follow the existing `[b2]` S3
 remote configuration in the offsite backup workflow. Keep the private age
-identity in the two custody locations. For transactional workloads, quiesce
-writers or use the application's backup hook before the snapshot.
+identity in the two custody locations. The scheduled export is crash-consistent. For application-consistent recovery,
+use a workload backup hook or quiesce writers before an on-demand export.
 
 ```bash
 # From an authorized Linux operator/backup host with kubectl, Python, age
