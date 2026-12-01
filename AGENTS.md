@@ -425,6 +425,13 @@ If `gh run view --log` produces empty output, get the job ID from
 `gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
 lines to the diagnostics needed because plan logs can contain identifiers.
 
+### Talos image signature checks
+
+`talosctl image pull` can reuse a cached image. Use the authenticated
+`machine.ImageService/Verify` API to check the node's signer decision
+for a cached reference during a try-mode policy rehearsal. See
+[the image verification guide](docs/guides/IMAGE_VERIFICATION.md).
+
 ### Talos etcd listener changes
 
 Talos 1.13 applies `.cluster.etcd.extraArgs` to the stored machine config
