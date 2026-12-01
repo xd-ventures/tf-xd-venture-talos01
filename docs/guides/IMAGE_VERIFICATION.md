@@ -26,7 +26,7 @@ be trusted. Recheck the deployed tfvars and actual node images at each rollout.
 | `quay.io/cilium/` cilium-cli-ci v0.18.2, hubble-ui and hubble-ui-backend v0.13.6 | No discoverable signatures. The install CLI and rendered chart references are digest-pinned. |
 | `quay.io/argoproj/argocd:v3.6.3`, `ghcr.io/dexidp/dex:v2.46.1` | Keyless signatures discoverable. Confirm both upstream release identities before adding rules. |
 | `ecr-public.aws.com/docker/library/redis:8.6.4-alpine`, `docker.io/openebs/zfs-driver:2.11.2`, `gcr.io/google-samples/gb-frontend:v5` | No discoverable signatures for the chart/guestbook references. |
-| `docker.io/library/alpine:3.24`, `ghcr.io/siderolabs/talos-backup:v0.1.0-beta.3`, `docker.io/library/busybox:1.37` | Bootstrap and backup defaults use pinned digests. BusyBox is pulled by storage/config probes. No discoverable signatures for these tags. |
+| `docker.io/library/alpine:3.24`, `ghcr.io/siderolabs/talos-backup:v0.1.0`, `docker.io/library/busybox:1.37` | Bootstrap and backup defaults use pinned digests. BusyBox is pulled by storage/config probes. No discoverable signatures for these tags. |
 
 For a changed image, verify the release identity explicitly.
 

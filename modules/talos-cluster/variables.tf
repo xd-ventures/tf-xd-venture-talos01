@@ -362,10 +362,10 @@ variable "ovh_cloud_project_id" {
 }
 
 variable "talos_backup_image" {
-  description = "talos-backup image (repo:tag@digest). Official Sidero image; pre-release only — the tool is minimal-but-official (ADR-0018 accepted risk, mitigated by the verify CronJob and drills)."
+  description = "talos-backup image (repo:tag@digest). Official Sidero snapshot writer, verified by the daily readback job and restore drills (ADR-0018)."
   type        = string
   # renovate: datasource=docker depName=ghcr.io/siderolabs/talos-backup
-  default = "ghcr.io/siderolabs/talos-backup:v0.1.0-beta.3@sha256:05c86663b251a407551dc948097e32e163a345818117eb52c573b0447bd0c7a7"
+  default = "ghcr.io/siderolabs/talos-backup:v0.1.0@sha256:3635df0be0862d71bba7a34dca3e7f7c790887f5c5d0129002191c4c2d92dd15"
 
   validation {
     condition     = can(regex("^[\\w./-]+:[\\w.-]+@sha256:[a-f0-9]{64}$", var.talos_backup_image))

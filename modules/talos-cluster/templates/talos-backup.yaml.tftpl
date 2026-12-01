@@ -181,19 +181,17 @@ spec:
                   # truncated or corrupted object fails here loudly (#368).
                   age -d -i /tmp/age.key -o /tmp/snap /tmp/snap.age
                   rm -f /tmp/age.key
-                  # Format-aware payload check (#368): talos-backup
-                  # v0.1.0-beta.3 writes RAW .snap despite ENABLE_COMPRESSION
-                  # (silent no-op) — detect the zstd magic instead of assuming
-                  # compression, so this survives an image bump that starts
-                  # compressing for real.
+                  # Older archives contain raw etcd data. For zstd archives,
+                  # check the frame and count recovered bytes in one pass.
                   MAGIC=$(od -An -tx1 -N4 /tmp/snap | tr -d ' \n')
                   if [ "$MAGIC" = "28b52ffd" ]; then
-                    zstd -t /tmp/snap
+                    set -o pipefail
+                    SIZE=$(zstd -qdc /tmp/snap | wc -c)
                     FORMAT="zstd (integrity-tested)"
                   else
+                    SIZE=$(stat -c%s /tmp/snap)
                     FORMAT="raw etcd snapshot"
                   fi
-                  SIZE=$(stat -c%s /tmp/snap)
                   if [ "$SIZE" -lt 1048576 ]; then
                     echo "FAIL: decrypted snapshot suspiciously small ($SIZE bytes)"; exit 1
                   fi
