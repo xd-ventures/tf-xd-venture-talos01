@@ -73,8 +73,7 @@
       ],
       "matchPackageNames": [
         "hashicorp/kubernetes",
-        "hashicorp/helm",
-        "argoproj-labs/argocd"
+        "hashicorp/helm"
       ],
       "groupName": "kubernetes-ecosystem-providers",
       "automerge": false

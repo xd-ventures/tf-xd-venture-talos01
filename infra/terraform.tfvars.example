@@ -72,7 +72,6 @@ enable_firewall = false  # Set to true ONLY after verifying Tailscale access wor
 # argocd_enabled          = true
 # argocd_server_insecure  = true    # No TLS on the server; safe via Tailscale + port-forward
 # argocd_disable_admin    = false   # Set true after password rotation + SSO/extra accounts
-# argocd_deploy_guestbook = false   # Demo app to exercise the GitOps workflow
 # argocd_chart_version    = "9.7.1" # Pinned default; managed by Renovate
 
 # Shodan Network Monitoring (optional - alerts on accidental public exposure)
@@ -98,6 +97,7 @@ enable_firewall = false  # Set to true ONLY after verifying Tailscale access wor
 # zfs_pool_enabled    = true
 # zfs_pool_name       = "tank"
 # zfs_pool_mount_point = "/var/mnt/data"
+# ephemeral_max_size = "-25%" # Talos 1.13+: reserve disk space for ZFS at first provisioning
 # zfs_pool_disks = [
 #   { device = "/dev/nvme0n1", partition = 3 },  # Third partition on OS disk
 #   { device = "/dev/nvme1n1", partition = 1 },  # First partition on data disk

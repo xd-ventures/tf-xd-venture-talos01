@@ -49,7 +49,7 @@ locals {
   # Limit EPHEMERAL partition to leave space for ZFS on the OS disk.
   # VolumeConfig is a separate Talos document (not machine/cluster config).
   # Only applied on fresh installs — cannot shrink an existing EPHEMERAL.
-  # See: https://www.talos.dev/v1.9/reference/configuration/block/volumeconfig/
+  # Negative maxSize on Talos 1.13+ reserves unallocated space for the pool.
   ephemeral_volume_config_patch = var.zfs_pool_enabled ? yamlencode({
     apiVersion = "v1alpha1"
     kind       = "VolumeConfig"

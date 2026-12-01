@@ -7,7 +7,6 @@
 # - Step 1: Install ArgoCD via Helm
 # - Step 3: Access via ClusterIP (Tailscale-only)
 # - Step 4: Initial admin password retrieval
-# - Step 6-7: Create and sync sample application
 
 # Local values for Kubernetes/Helm provider authentication
 # These are extracted from the Talos kubeconfig after cluster bootstrap
@@ -150,77 +149,4 @@ data "kubernetes_secret_v1" "argocd_initial_admin" {
   depends_on = [
     helm_release.argocd,
   ]
-}
-
-# Sample ArgoCD Application - Guestbook
-# This demonstrates ArgoCD's GitOps workflow using the official example app
-resource "argocd_application" "guestbook" {
-  count = var.argocd_enabled && var.argocd_deploy_guestbook ? 1 : 0
-
-  metadata {
-    name      = "guestbook"
-    namespace = "argocd"
-    labels = {
-      "app.kubernetes.io/managed-by" = "terraform"
-      "example"                      = "true"
-    }
-  }
-
-  # Wait for application to sync
-  wait = true
-
-  spec {
-    # Use default project
-    project = "default"
-
-    # Source repository - ArgoCD example apps
-    source {
-      repo_url        = "https://github.com/argoproj/argocd-example-apps.git"
-      path            = "guestbook"
-      target_revision = "HEAD"
-    }
-
-    # Deploy to the same cluster (in-cluster)
-    destination {
-      server    = "https://kubernetes.default.svc"
-      namespace = "default"
-    }
-
-    # Sync policy - automated sync with self-healing
-    sync_policy {
-      automated {
-        prune       = true # Remove resources not in Git
-        self_heal   = true # Revert manual changes
-        allow_empty = false
-      }
-
-      sync_options = [
-        "CreateNamespace=true",
-        "PruneLast=true",
-      ]
-
-      retry {
-        limit = "5"
-        backoff {
-          duration     = "5s"
-          max_duration = "3m"
-          factor       = "2"
-        }
-      }
-    }
-  }
-
-  depends_on = [
-    helm_release.argocd,
-    data.kubernetes_secret_v1.argocd_initial_admin,
-  ]
-
-  lifecycle {
-    # The argocd provider authenticates with the initial admin password,
-    # which is unavailable once the admin account is disabled.
-    precondition {
-      condition     = !var.argocd_disable_admin
-      error_message = "argocd_deploy_guestbook requires the admin account: the argocd provider authenticates with the initial admin password, which is unavailable when argocd_disable_admin = true."
-    }
-  }
 }

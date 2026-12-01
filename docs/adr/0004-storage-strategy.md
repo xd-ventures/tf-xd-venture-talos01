@@ -179,3 +179,13 @@ $ZPOOL create tank mirror /dev/nvme0n1p3 /dev/nvme1n1p1
 - [ZFS Extension - siderolabs/extensions](https://github.com/siderolabs/extensions/blob/main/storage/zfs/README.md)
 - [mdadm Issues - GitHub #11098](https://github.com/siderolabs/talos/issues/11098)
 - [dm-raid Not Available - GitHub #7483](https://github.com/siderolabs/talos/issues/7483)
+
+### EPHEMERAL sizing on Talos 1.13 and later
+
+The default 100GiB cap preserves the existing partition layout. Set
+`ephemeral_max_size = "-25%"` when provisioning disks of different sizes
+with a proportional ZFS reserve. A negative byte quantity such as `"-50GiB"`
+reserves a fixed amount. Choose a reserve that leaves sufficient room for
+EPHEMERAL and the other Talos partitions. Talos evaluates this setting during
+partition creation. Changing it on a running node cannot shrink /var.
+See the [Talos 1.13 VolumeConfig implementation](https://github.com/siderolabs/talos/blob/v1.13.5/pkg/machinery/config/types/block/volume_config.go).

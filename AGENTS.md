@@ -263,6 +263,10 @@ Use the `gh` CLI for all GitHub operations. This is the preferred method for cre
 
 For issue bodies and comments on older GitHub CLI installations, use `gh issue view NUMBER --json body,comments`. This avoids the retired Projects Classic field queried by the default renderer. Use the built-in `gh --jq` filter or Python to process JSON when standalone `jq` is unavailable.
 
+On older GitHub CLI releases, `gh pr edit` may fail while querying retired
+classic project cards. Update the description with the REST endpoint via
+`gh api -X PATCH repos/{owner}/{repo}/pulls/<number> -F body=@body.md`.
+
 ### Issue Management
 
 ```bash
@@ -420,3 +424,16 @@ If `gh run view --log` produces empty output, get the job ID from
 `gh run view RUN_ID --json jobs` and read the job log with
 `gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
 lines to the diagnostics needed because plan logs can contain identifiers.
+
+### GitHub Actions authorization and diagnostics
+
+If GitHub rejects a workflow-file push with `without workflow scope`, use
+`gh auth refresh --hostname github.com --scopes workflow` and complete the
+GitHub CLI device authorization in a browser. On a headless machine, enter
+the displayed code at https://github.com/login/device. Check the
+`X-OAuth-Scopes` header via `gh api -i user` before retrying the push.
+
+If a Trivy job fails inside the release installer or dflook receives an
+expired release-download redirect (HTTP 618), inspect the failing step and
+retry the failed job with `gh run rerun RUN_ID --failed`. Preserve scan
+failures from actual findings for remediation.

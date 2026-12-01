@@ -238,31 +238,6 @@ output "shodan_monitoring_info" {
   }
 }
 
-output "argocd_guestbook_status" {
-  description = "Status of the ArgoCD guestbook example application"
-  value = var.argocd_enabled && var.argocd_deploy_guestbook ? {
-    deployed     = true
-    note         = null
-    app_name     = "guestbook"
-    namespace    = "default"
-    sync_policy  = "Automated (prune + self-heal)"
-    source_repo  = "https://github.com/argoproj/argocd-example-apps.git"
-    source_path  = "guestbook"
-    view_command = "argocd app get guestbook"
-    sync_command = "argocd app sync guestbook"
-    } : {
-    deployed     = false
-    note         = var.argocd_enabled ? "Set argocd_deploy_guestbook = true to deploy the example app" : "ArgoCD not enabled"
-    app_name     = null
-    namespace    = null
-    sync_policy  = null
-    source_repo  = null
-    source_path  = null
-    view_command = null
-    sync_command = null
-  }
-}
-
 output "talos_backup_secret_command" {
   description = "One-time command creating the in-cluster Secret for the backup CronJobs. Export TALOS_BACKUP_AGE_SECRET_KEY from the password manager first (ADR-0018 decision 4 custody); the age key placeholder expands in YOUR shell, never in state."
   sensitive   = true

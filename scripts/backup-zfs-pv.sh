@@ -63,5 +63,7 @@ snapshot_created=true
 printf "Created temporary snapshot %s\n" "$snapshot" >&2
 # Stage only ciphertext. A failed zfs send must never publish a partial object.
 "${zfs[@]}" send -c "$snapshot" | age -r "$OFFSITE_AGE_PUBKEY" > "$work/stream.age"
-rclone copyto "$work/stream.age" "$object" --immutable --s3-no-check-bucket --s3-upload-cutoff 0
+# A prefix-restricted B2 key gets 403 on HEAD of a nonexistent key. This
+# UUID is unique per export. Object Lock protects the uploaded version.
+rclone copyto "$work/stream.age" "$object" --no-check-dest --s3-no-check-bucket --s3-upload-cutoff 0
 printf 'Backup object: pv/%s/%s.zfs.age\n' "$handle" "$stamp"
