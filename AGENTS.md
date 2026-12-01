@@ -425,6 +425,8 @@ apply. Once CI can authenticate, import `argocd/argocd` into
 one-time import block after a clean drift check so a fresh cluster can install
 the release. See #370 and #449.
 
+During the #326 state migration, a transient Helm refresh error stopped the guarded apply before it wrote state. Check which step failed and confirm cluster reachability. If the failure was in the pre-apply refresh, rerun the same reviewed commit with the moves-only gate intact. If apply had already started, inspect state first. Resume ordinary PR plans after the first clean post-apply plan, because they publish their output as PR comments. [Guarded run and successful retry](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/runs/46630427800)
+
 If `gh run view --log` produces empty output, get the job ID from
 `gh run view RUN_ID --json jobs` and read the job log with
 `gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
