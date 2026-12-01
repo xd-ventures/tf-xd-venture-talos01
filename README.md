@@ -46,8 +46,8 @@ The consumer under `infra/` uses the signed v0.1.0 release of the Talos core and
 │  │                                                         │  │
 │  │  ┌────────────────────────────────────────────────────┐ │  │
 │  │  │           Kubernetes Control Plane                 │ │  │
-│  │  │   • API Server (6443) - Tailscale access only      │ │  │
-│  │  │   • etcd - localhost only                          │ │  │
+│  │  │   • API Server (6443) - admin access via Tailscale │ │  │
+│  │  │   • etcd - one member, metrics on loopback         │ │  │
 │  │  └────────────────────────────────────────────────────┘ │  │
 │  │                                                         │  │
 │  │  ┌────────────────────────────────────────────────────┐ │  │
@@ -111,7 +111,7 @@ This project uses a [Tailscale OAuth client](https://tailscale.com/kb/1215/oauth
    ```
 2. **Create an OAuth client** — in the Tailscale admin console under [Settings > OAuth clients](https://login.tailscale.com/admin/settings/oauth), create a credential with scopes:
    - `auth_keys` (required) — generate pre-auth keys for device registration
-   - `devices:read` (recommended) — auto-discover the node's Tailscale IP for firewall rules
+   - `devices:read` (recommended) — discover the node's Tailscale IP for management API access
    - `devices:core` (recommended) — automatically remove the stale device record during a
      reinstall ([#156](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/156)); without
      it, the first reinstall with a stale device fails with a 403 and you must delete the old
