@@ -367,6 +367,75 @@ both keys has found a real gap — that is the point of drilling.
 
 ---
 
+### Rolling out the backup verifier image
+
+After changing the verifier image, including a Renovate digest update, wait
+for the reviewed OpenTofu apply. Talos stores the verifier CronJob in an
+inline bootstrap manifest. On an existing cluster the live CronJob can
+retain its previous image and command after the machine configuration updates.
+
+Use an initialized consumer backend and a kubeconfig for the same cluster.
+Run this in a private operator shell with Python and PyYAML. Stream the
+machine configuration directly into the selector because it contains cluster
+credentials. The selected CronJob references its Kubernetes Secret by name.
+
+```bash
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+tofu -chdir=infra output -raw talos_machine_config | base64 -d | python3 -c '
+import json, sys, yaml
+config = next(doc for doc in yaml.safe_load_all(sys.stdin) if doc and "cluster" in doc)
+manifest = next(m for m in config["cluster"]["inlineManifests"] if m["name"] == "talos-backup")
+job = next(o for o in yaml.safe_load_all(manifest["contents"]) if o and
+           (o["kind"], o["metadata"].get("namespace"), o["metadata"]["name"]) ==
+           ("CronJob", "talos-backup", "talos-backup-verify"))
+json.dump(job, sys.stdout)
+' > "$work/desired.json"
+
+check_verifier() {
+  python3 - "$work/desired.json" "$work/live.json" <<'PYVERIFY'
+import json, sys
+
+def container_fields(path):
+    with open(path) as f:
+        containers = json.load(f)["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+    c = next(c for c in containers if c["name"] == "verify")
+    return [c.get(key) for key in ("image", "workingDir", "env", "command", "securityContext")]
+
+sys.exit(container_fields(sys.argv[1]) != container_fields(sys.argv[2]))
+PYVERIFY
+}
+kubectl -n talos-backup get cronjob talos-backup-verify -o json > "$work/live.json"
+if ! check_verifier; then
+  kubectl apply --dry-run=server -f "$work/desired.json"
+  kubectl apply -f "$work/desired.json"
+  kubectl -n talos-backup get cronjob talos-backup-verify -o json > "$work/live.json"
+fi
+check_verifier
+
+job=verify-release-$(date -u +%s)
+kubectl -n talos-backup create job "$job" --from=cronjob/talos-backup-verify
+kubectl -n talos-backup wait --for=condition=complete "job/$job" --timeout=10m
+kubectl -n talos-backup logs "job/$job" > "$work/verify.log"
+grep -q '^verify OK:' "$work/verify.log"
+kubectl -n talos-backup get pods -l "job-name=$job" -o json |
+  python3 -c '
+import json, sys
+pods = json.load(sys.stdin)["items"]
+assert len(pods) == 1 and pods[0]["status"]["phase"] == "Succeeded"
+status = next(c for c in pods[0]["status"]["containerStatuses"] if c["name"] == "verify")
+assert status["user"]["linux"]["uid"] == 1000'
+kubectl -n talos-backup delete job "$job"
+```
+
+Record the successful Job, the verified digest, and the storage suite's
+backup freshness assertion. Keep the Job and its private diagnostics when
+a verification step fails. The one-off Job exercises the new image directly.
+The scheduled CronJob maintains its own `lastSuccessfulTime`.
+
 ## Scenario 7: etcd Snapshot Restore (Recover the Control Plane)
 
 Use this when etcd is corrupted or lost but you want the cluster back as
