@@ -29,6 +29,7 @@ metadata:
   namespace: kube-system
 spec:
   backoffLimit: 10
+  ttlSecondsAfterFinished: 600
   template:
     spec:
       restartPolicy: OnFailure
@@ -63,6 +64,81 @@ spec:
                 --set kubeProxyReplacement=false \
                 --set cgroup.autoMount.enabled=false \
                 --set cgroup.hostRoot=/sys/fs/cgroup
-              cilium install "$@" || cilium upgrade "$@"
+              releases=$(kubectl -n kube-system get secrets -l owner=helm,name=cilium -o name)
+              if [ -n "$releases" ]; then
+                echo "Upgrading the existing Cilium release."
+                cilium upgrade "$@"
+              else
+                echo "Installing Cilium."
+                cilium install "$@"
+              fi
               kubectl -n kube-system rollout status daemonset/cilium --timeout=3m
               cilium status --wait --wait-duration 3m
+---
+# Post-install cleanup: delete the cluster-admin CRB and ServiceAccount
+# to eliminate the lingering privilege escalation path.
+# Waits for the cilium-install Job to complete, then removes RBAC resources.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cilium-install-cleanup
+  namespace: kube-system
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: cilium-install-cleanup
+    spec:
+      restartPolicy: OnFailure
+      tolerations:
+        - operator: Exists
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: Exists
+      serviceAccountName: cilium-installer
+      hostNetwork: true
+      containers:
+        - name: cleanup
+          image: ${cilium_cli_image}
+          # Cleanup must reach the host API even if Cilium failed to install.
+          env:
+            - name: KUBERNETES_SERVICE_HOST
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.podIP
+            - name: KUBERNETES_SERVICE_PORT
+              value: "6443"
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              echo "Waiting for cilium-install Job to complete..."
+              while true; do
+                STATUS=$(kubectl get job cilium-install -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' 2>/dev/null)
+                if [ "$STATUS" = "True" ]; then
+                  echo "cilium-install Job completed successfully."
+                  break
+                fi
+                FAILED=$(kubectl get job cilium-install -n kube-system -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null)
+                if [ "$FAILED" = "True" ]; then
+                  echo "cilium-install Job failed - cleaning up RBAC anyway (#289)."
+                  echo "Debug via the install Job pod logs before the 10-minute TTL."
+                  break
+                fi
+                sleep 10
+              done
+              # Deleting our binding revokes the cleanup Pod's permission to
+              # delete its ServiceAccount. Make the account a dependent first.
+              binding_uid=$(kubectl get clusterrolebinding cilium-installer -o jsonpath='{.metadata.uid}')
+              test -n "$binding_uid"
+              kubectl -n kube-system patch serviceaccount cilium-installer --type=merge \
+                -p "{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"rbac.authorization.k8s.io/v1\",\"kind\":\"ClusterRoleBinding\",\"name\":\"cilium-installer\",\"uid\":\"$binding_uid\"}]}}"
+              kubectl delete clusterrolebinding cilium-installer --cascade=background --wait=false
+              echo "Revoked installer access and queued its ServiceAccount for garbage collection."
