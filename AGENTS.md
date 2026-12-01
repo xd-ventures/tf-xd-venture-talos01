@@ -459,6 +459,14 @@ The etcd service rejects `talosctl service etcd restart` through the API.
 Activate its new arguments using a normal, coordinated in-place node reboot.
 The single-node API is unavailable until etcd and the API server recover.
 
+### Linked worktrees and issue checks
+
+Temporary worktrees can use a shell PATH without the checkout's copy of
+`rg`. Use `git grep` to search tracked files there. Older GitHub CLI
+versions also omit `closingIssuesReferences` from `gh pr view --json`.
+After merging, check each linked issue directly with
+`gh issue view NUMBER --json state`. Automatic closure can take a moment.
+
 ### GitHub Actions authorization and diagnostics
 
 If GitHub rejects a workflow-file push with `without workflow scope`, use

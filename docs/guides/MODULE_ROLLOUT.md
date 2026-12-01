@@ -24,4 +24,60 @@ The persistent cluster and paid test fixtures have different state, credentials 
 3. **Keep benchmark evidence tied to its fixture.** A synthetic render can establish byte parity, and a local etcd quorum can test the benchmark harness. Provider boot, host capabilities, NAT and billing need measurements on the named providers.
 4. **Keep the 0.x release and registry gates separate.** A signed early release makes a traceable zero-diff consumer cutover possible before HA e2e earns v1.0.0.
 
+## Enroll the OVH fixture project
+
+The protected module environment uses the existing Public Cloud project
+`talos-cluster-e2e`. Its GitHub preflight checks that all required fields
+are present. The operator also verifies account scope, state access and
+cleanup before enabling paid runs. [Module credential policy](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/SECURITY.md)
+
+1. In the OVHcloud Console, open **Public Cloud** and click the **Project**
+   selector at the top left. Find `talos-cluster-e2e` and click the copy
+   icon on its row. OVH displays the ID below the project name. If that
+   project is missing, verify which account is signed in. [OVHcloud project selector](https://docs.ovhcloud.com/en/guides/public-cloud/cross-functional/public-cloud-interface-walk-me)
+2. On the operator workstation, edit `~/.config/talos01/e2e.env` and place
+   the copied ID after `OS_PROJECT_ID=`. Use a private directory (0700)
+   and file (0600). The project ID identifies which project to authorize.
+   The production credentials in the consumer checkout have a separate purpose.
+3. In the selected project's **Project Management → Users** (also called
+   **Users & Roles**), create a dedicated OpenStack user with the compute,
+   image and network access required by the fixture. Save its password
+   when displayed and download its OpenRC for the target region. Match the
+   OpenRC project ID to the saved value from the console. Copy `OS_AUTH_URL`, `OS_USERNAME`,
+   `OS_PASSWORD` and `OS_REGION_NAME` into the private file. With the
+   OpenRC active in a private shell, compare the issued token's project
+   (`openstack token issue -f value -c project_id`) to the saved console ID.
+   [OpenStack user setup](https://docs.ovhcloud.com/en/guides/public-cloud/cross-functional/create-and-delete-a-user) · [Regional OpenRC download](https://docs.ovhcloud.com/en/guides/public-cloud/cross-functional/compute-set-openstack-environment-variables)
+4. Register an e2e OVH API application using the token form for the account
+   region. For the current fixture workflow select **GET** on
+   `/cloud/project/<e2e-project-id>` and
+   `/cloud/project/<e2e-project-id>/usage/current`, substituting the actual
+   ID in both paths. OpenStack provisions the nodes. The OVH API client
+   reads the project and its usage. Record `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`,
+   `OVH_APPLICATION_SECRET` and `OVH_CONSUMER_KEY` privately. Inspect the
+   complete route list. Verify an allowed project read and a denied
+   `GET /dedicated/server` as described in the module policy.
+   [OVHcloud API keys and rights](https://docs.ovhcloud.com/en/guides/manage-and-operate/api/first-steps) · [Fixture usage call](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/scripts/e2e/sweep.py)
+5. Under the e2e project's **Storage → Object Storage**, configure a
+   dedicated versioned state bucket and S3 user. Record `E2E_STATE_BUCKET`,
+   `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and
+   `AWS_SECRET_ACCESS_KEY`. Check the operator's grants for state and
+   lock objects under `fixtures/<region>/`. The unattended cleanup
+   identity has its own narrower grants and environment. OVH grants bucket
+   owners full control through ACLs, so using the owner for a delete-limited
+   cleanup identity would invalidate the permission test.
+   [Object Storage users and ownership](https://docs.ovhcloud.com/en/guides/storage-and-backup/object-storage/s3-identity-and-access-management) · [Versioning](https://docs.ovhcloud.com/en/guides/storage-and-backup/object-storage/s3-versioning)
+
+Once the isolated tailnet clients and all OVH fields are present, verify
+that the file contains only the 19 names in the module preflight. The
+following command replaces matching environment secrets. Review the
+protected deployment for the exact main revision before approving it.
+A successful presence check precedes the separate live fixture and cleanup
+tests. [Protected preflight and fields](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/.github/workflows/e2e-preflight.yml)
+
+```sh
+gh secret set --repo xd-ventures/terraform-talos-cluster --env e2e --env-file "$HOME/.config/talos01/e2e.env"
+gh workflow run e2e-preflight.yml --repo xd-ventures/terraform-talos-cluster --ref main
+```
+
 [Module boundary and cutover](../adr/0016-module-extraction-and-two-repo-topology.md) · [Fabric gates](../adr/0017-multi-node-topology-fabric-and-endpoint.md) · [Recovery and storage](../adr/0018-backup-restore-and-disaster-recovery.md) · [Egress worksheet](CROSS_PROVIDER_NETWORK.md)
