@@ -468,6 +468,12 @@ The single-node API is unavailable until etcd and the API server recover.
 
 ### Linked worktrees and issue checks
 
+Linked worktrees share the repository's signing configuration. A separate
+clone can report `Author identity unknown` when the identity is configured
+only in the original checkout. Set the approved author, signing format
+and signing-key reference with `git config --local` in the new clone.
+Keep the private signing key in its existing location.
+
 Temporary worktrees can use a shell PATH without the checkout's copy of
 `rg`. Use `git grep` to search tracked files there. Older GitHub CLI
 versions also omit `closingIssuesReferences` from `gh pr view --json`.
