@@ -18,7 +18,8 @@ from urllib.request import urlopen
 
 def download(url):
     """Retry transient failures, refreshing expired GitHub release redirects."""
-    for attempt in range(3):
+    attempt = 0
+    while True:
         target = url
         parts = urlsplit(url)
         if attempt and parts.hostname == "github.com" and "/releases/download/" in parts.path:
@@ -34,6 +35,7 @@ def download(url):
                 raise
             print(f"Retrying chart download from {parts.hostname}", file=sys.stderr)
             time.sleep(2 ** attempt)
+            attempt += 1
 
 
 def chart_images(release, chart_path):
