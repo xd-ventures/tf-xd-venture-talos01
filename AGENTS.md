@@ -354,6 +354,11 @@ When working with bare metal infrastructure, apply cloud-native principles:
 - **Approach**: Prefer declarative over imperative when possible
 - **Ecosystem**: Favor open source solutions
 
+Talos 1.13 generates a separate HostnameConfig document. Setting a legacy
+`machine.network.hostname` patch alongside it fails `talosctl validate` with
+"static hostname is already set in v1alpha1 config". Patch HostnameConfig
+with the desired hostname and `auto: off`, and validate the generated config.
+
 ### Bash Guidelines
 Bash is acceptable for scripts under ~300 lines or when working with legacy code. When using Bash:
 - Always enable strict mode: `set -euo pipefail`
