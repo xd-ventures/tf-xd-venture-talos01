@@ -441,6 +441,14 @@ lines to the diagnostics needed because plan logs can contain identifiers.
 for a cached reference during a try-mode policy rehearsal. See
 [the image verification guide](docs/guides/IMAGE_VERIFICATION.md).
 
+### Talos backup verifier updates
+
+An in-place machine configuration apply can leave an existing inline
+verifier CronJob on the prior digest. Compare the live container settings
+against the applied state, reconcile that CronJob and run a one-off
+verification after each digest update. See the [backup verifier rollout
+procedure](docs/DISASTER_RECOVERY.md#rolling-out-the-backup-verifier-image).
+
 ### Talos etcd listener changes
 
 Talos 1.13 applies `.cluster.etcd.extraArgs` to the stored machine config
