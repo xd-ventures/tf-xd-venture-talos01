@@ -162,3 +162,18 @@ Cluster context that shapes the decision:
   Gateway CRDs
 - Infrastructure architect consultation 2026-07-08 (risk staging, stale
   iptables hazard, VXLAN-over-Tailscale rationale)
+
+### VM capability settings
+
+The OVH VM adapter also installs Cilium on Talos. The Cilium 1.17 chart
+defaults request SYS_MODULE for the agent and the clean-cilium-state init
+container. Talos forbids kernel module loading by Kubernetes workloads. The
+VM installer now passes the two named chart capability lists used by the
+bare-metal installer on both install and upgrade. This also keeps Helm's
+desired security context consistent with the DaemonSet at runtime. The VM
+module retains kube-proxy.
+
+The acceptance check on an OVH VM fixture is a completed DaemonSet rollout,
+`cilium status --wait`, and all nodes Ready. Confirm both containers have
+`privileged` false or unset and do not request SYS_MODULE on the running
+DaemonSet. [Talos Cilium installation guide](https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium)

@@ -227,10 +227,13 @@ The check forwards ephemeral loopback ports through the host-networked API
 server pod to etcd's read-only metrics listener at `127.0.0.1:2381`. No etcd
 client key leaves the node. It takes two histogram samples 60 seconds apart
 and interpolates p99 from bucket increments. A p99 of 10 ms or above, a missing
-series, zero writes or a counter reset fails the probe. For an existing cluster
-verify that the in-place machine configuration apply has completed and restart
-etcd in a maintenance window if the new listener is inactive. On this single
-member, its restart briefly interrupts control-plane writes.
+series, zero writes or a counter reset fails the probe. On an existing node,
+verify `talosctl netstat -t -l` shows loopback port 2381 after apply. Talos
+1.13 accepts the new cluster configuration immediately, but the running etcd
+process keeps its original arguments and the service API rejects a restart.
+Schedule a normal in-place node reboot to activate the listener. On this
+single member the Kubernetes API and workloads are unavailable during reboot.
+Confirm etcd health and the metrics listener, then run Cluster Checks again.
 
 **Output redaction**: because the repository is public, CI run logs and Job Summaries
 are readable by anyone. The harness therefore redacts live infrastructure identifiers
