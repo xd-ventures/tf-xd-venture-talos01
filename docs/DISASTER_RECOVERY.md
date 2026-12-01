@@ -518,28 +518,99 @@ mkdir recover && tar -xzf bundle.tar.gz -C recover
 # recover/ now holds: terraform.tfstate  terraform.tfvars  backend.tfvars  repo.bundle
 ```
 
-### Step 3: Rebuild the repo and infrastructure
+### Step 3: Provision replacement compute and recover the cluster PKI
+
+Work from the recovered **copy** of the state in a private encrypted or
+memory-backed workspace. The original OpenTofu root describes the lost OVH
+server and account. Use a fresh infrastructure state for the replacement
+compute. Running `init -backend=false` skips initialization of the configured
+S3 backend and does not convert it to a local backend.
 
 ```bash
-git clone recover/repo.bundle src && cd src
-cp ../recover/terraform.tfvars ../recover/backend.tfvars infra/
-# Point OpenTofu at the recovered state (new backend bucket, or local):
-tofu -chdir=infra init -backend=false
-cp ../recover/terraform.tfstate infra/terraform.tfstate
-# Provision a replacement server (OVH again, or the VM module for another provider):
-tofu -chdir=infra plan      # review carefully before applying to new infra
-tofu -chdir=infra apply
+set -euo pipefail
+umask 077
+git clone recover/repo.bundle src
+mkdir identity
+# The consumer stores the rendered Talos config in a base64-encoded output.
+jq -er '.outputs.talos_machine_config.value' recover/terraform.tfstate \
+  | base64 -d > identity/original.yaml
+talosctl gen secrets --from-controlplane-config identity/original.yaml \
+  -o identity/machine-secrets.yaml
 ```
 
-The machine config (including the Talos PKI / etcd CA) is reconstructed from the
-recovered state, so the new node is cryptographically the **same** cluster.
+Generate a fresh machine configuration with the restored cluster CAs and
+encryption secret. Supply a **new node hostname, reachable replacement API
+endpoint and matching Talos/Kubernetes versions**. Keep the recovered file
+private. It can contain the original network and single-use join settings.
+Use a scratch network and identity for rehearsals. Restrict its egress so
+restored CronJobs cannot write to production backup targets or other external
+systems using credentials from the snapshot.
+
+For the hourly compute recovery target, reserve a port/address on the new
+provider network first. Restrict Talos (TCP 50000) and Kubernetes (TCP 6443)
+ingress to the recovery operators. Use the same cluster name, pod CIDRs,
+service CIDRs and DNS domain as the source, so restored Service and
+Pod addressing remains consistent. This example handles the current Cilium
+single-control-plane layout.
+
+```bash
+: "${RECOVERY_ENDPOINT:?full https URL for the new Kubernetes API}"
+: "${RECOVERY_HOSTNAME:?new rescue node name}"
+: "${TALOS_VERSION:?Talos version from the recovered deployment}"
+: "${KUBERNETES_VERSION:?Kubernetes version from the recovered deployment}"
+# Copy only the cluster network settings from the source config.
+python3 - "$RECOVERY_HOSTNAME" <<'PYRECOVERY'
+from pathlib import Path
+import sys
+import yaml
+
+source = next(doc for doc in yaml.safe_load_all(Path("identity/original.yaml").read_text())
+              if doc and "cluster" in doc)
+cluster = source["cluster"]
+network = dict(cluster["network"])
+network["cni"] = {"name": "none"}
+patch = {"cluster": {"network": network, "proxy": {"disabled": True},
+                     "allowSchedulingOnControlPlanes": True, "discovery": {"enabled": False}}}
+hostname = {"apiVersion": "v1alpha1", "kind": "HostnameConfig",
+            "auto": "off", "hostname": sys.argv[1]}
+Path("identity/network.yaml").write_text(yaml.safe_dump_all([patch, hostname]))
+Path("identity/cluster-name").write_text(cluster["clusterName"])
+PYRECOVERY
+talosctl gen config "$(cat identity/cluster-name)" "$RECOVERY_ENDPOINT" \
+  --with-secrets identity/machine-secrets.yaml \
+  --talos-version "$TALOS_VERSION" --kubernetes-version "$KUBERNETES_VERSION" \
+  --config-patch-control-plane @identity/network.yaml --output-dir identity/generated
+talosctl validate -c identity/generated/controlplane.yaml -m cloud
+```
+
+Boot a single hourly VM from the version-matched Talos image for the replacement
+provider. On OpenStack, pre-create the operator-restricted port and use it with
+an uploaded Talos OpenStack Glance image and the generated config:
+
+```bash
+openstack server create "$RECOVERY_HOSTNAME" --flavor "$RECOVERY_FLAVOR" \
+  --image "$TALOS_GLANCE_IMAGE" --port "$RECOVERY_PORT" \
+  --user-data identity/generated/controlplane.yaml --wait
+export TALOSCONFIG="$PWD/identity/generated/talosconfig"
+# Set NODE_IP to the new VM's Talos management address. Verify its identity.
+talosctl -n "$NODE_IP" -e "$NODE_IP" version
+```
+
+Leave this node waiting for etcd bootstrap. The snapshot bootstrap in Step 4
+must be the **first** bootstrap on the fresh VM. The normal provisioning
+modules create a new etcd cluster automatically, so use only a compute adapter
+or provider-native VM operation during recovery.
 
 ### Step 4: Restore etcd, re-establish GitOps
 
-1. Restore etcd onto the new node via **Scenario 7**, using the newest snapshot
-   from B2 `etcd/` (decrypt with the etcd `AGE_SECRET_KEY`).
-2. Re-establish GitOps (ArgoCD app-of-apps, once #319 lands) so workloads
-   re-render from Git.
+1. Restore etcd on the new VM using the latest B2 `etcd/` snapshot and its
+   `AGE_SECRET_KEY`. Use the decryption and hash verification from Scenario 7,
+   then `talosctl -n "$NODE_IP" -e "$NODE_IP" bootstrap --recover-from=db.snapshot`.
+   Generate client access against the replacement with
+   `talosctl -n "$NODE_IP" -e "$NODE_IP" kubeconfig ./recovery.kubeconfig`.
+2. Verify the recovered Argo CD root Application. If missing, seed it from
+   `src/gitops/bootstrap/root-app.yaml` using the recovery kubeconfig. Verify
+   child synchronization and health, starting with the stateless guestbook.
 3. Restore each exported PV from B2 using the [PV restore procedure](#pv-backup-and-restore).
 
 ---
