@@ -81,9 +81,10 @@ The support-tier policy (ADR-0016 decision 7) is the enforcement mechanism: exac
 
 #### Single-host controls, 2026-12-01
 
-Three Talos v1.13.5 control planes ran Kubernetes v1.36.2 in separate QEMU
-guests on one hosted Linux runner. The unencrypted comparison used the
-runner's private bridge. The KubeSpan comparison used kernel WireGuard
+Each run used a single hosted Linux runner with three Talos v1.13.5 QEMU
+control planes running Kubernetes v1.36.2. The bridge comparison carried the
+normal etcd peer TLS traffic directly over the runner's private bridge. The
+KubeSpan comparison carried the same peer TLS traffic through kernel WireGuard
 between guests, with a discovery service bound to that bridge. Each etcd
 load used 30,000 one-KiB values at a target of 100 puts/s. The profiles below
 report the worst member or peer histogram p99 across each completed window.
