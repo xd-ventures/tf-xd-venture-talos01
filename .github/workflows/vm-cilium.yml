@@ -67,3 +67,13 @@ jobs:
             kubectl -n kube-system delete job cilium-install cilium-install-cleanup --wait
           done
           kubectl wait --for=condition=Ready nodes --all --timeout=60s
+          # Force a real CLI failure against the existing release, then check
+          # that the failure path also revokes both temporary resources.
+          tofu -chdir="$work" console <<'HCL' | tr -d '"' | base64 -d | kubectl apply -f -
+          base64encode(templatefile("job.tftpl", {cilium_version="invalid-fixture-version", cilium_cli_image=var.cilium_cli_image}))
+          HCL
+          kubectl -n kube-system patch job cilium-install --type=merge -p '{"spec":{"backoffLimit":0}}'
+          kubectl -n kube-system wait --for=condition=failed job/cilium-install --timeout=2m
+          kubectl -n kube-system wait --for=condition=complete job/cilium-install-cleanup --timeout=2m
+          kubectl wait --for=delete clusterrolebinding/cilium-installer --timeout=45s
+          kubectl -n kube-system wait --for=delete serviceaccount/cilium-installer --timeout=45s
