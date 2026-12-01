@@ -33,7 +33,7 @@ jobs:
           test -c /dev/kvm
           sudo apt-get -qq update
           sudo apt-get -qq install --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm age zstd
-          work="$RUNNER_TEMP/talos-restore-fixture"
+          work="$RUNNER_TEMP/dr"
           install -d -m 700 "$work"
           curl --retry 3 --fail --silent --show-error --location \
             https://github.com/siderolabs/talos/releases/download/v1.13.5/talosctl-linux-amd64 -o "$work/talosctl"

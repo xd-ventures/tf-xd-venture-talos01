@@ -6,8 +6,8 @@ set -euo pipefail
 umask 077
 : "${RUNNER_TEMP:?Run on a disposable GitHub-hosted runner}"
 [[ "${GITHUB_ACTIONS:-}" == true ]]
-work="$RUNNER_TEMP/talos-restore-fixture"
-name="talos-restore-fixture"
+work="$RUNNER_TEMP/dr"
+name=dr
 talosctl="$work/talosctl"
 state="$work/state"
 export KUBECONFIG="$work/kubeconfig" TALOSCONFIG="$work/talosconfig"
@@ -53,6 +53,7 @@ PATCH
           .items | length == 1 and (.[0].status.addresses | any(.type == "InternalIP" and .address == $ip))' >/dev/null
         original_boot=$("${talos[@]}" read /proc/sys/kernel/random/boot_id)
         [[ "$original_boot" =~ ^[0-9a-f-]{36}$ ]]
+        expected_api=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
         cluster_uid=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
         kubectl create configmap recovery-marker --from-literal=value=before-snapshot
         "${talos[@]}" etcd snapshot "$work/source.snap"
@@ -82,6 +83,9 @@ PATCH
         done
         "${talos[@]}" bootstrap --recover-from="$work/recovered.snap"
         "${talos[@]}" health --server=false --control-plane-nodes "$node" --wait-timeout=8m
+        "${talos[@]}" kubeconfig --merge=false "$work/recovery.kubeconfig"
+        export KUBECONFIG="$work/recovery.kubeconfig"
+        [[ "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" == "$expected_api" ]]
         [[ "$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')" == "$cluster_uid" ]]
         [[ "$(kubectl get configmap recovery-marker -o jsonpath='{.data.value}')" == before-snapshot ]]
 
