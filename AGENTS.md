@@ -430,6 +430,10 @@ If `gh run view --log` produces empty output, get the job ID from
 `gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
 lines to the diagnostics needed because plan logs can contain identifiers.
 
+### Checking the running Talos release
+
+`talosctl version --short` prints a tag for both the client and the server. In cluster checks, compare the complete tag under `Server:` with the expected release. The Actions runner downloads a client at the expected release even when the node runs another version.
+
 ### Talos etcd listener changes
 
 Talos 1.13 applies `.cluster.etcd.extraArgs` to the stored machine config
