@@ -2,7 +2,7 @@
 
 The persistent cluster uses the consumer root in `infra/`. It owns the state backend and provider configuration, Argo CD, Shodan monitoring and the etcd backup bucket. The local `modules/talos-cluster` wrapper maintains the deployed variable and output contract. It passes storage and backup manifests to the v0.1.0 core and dedicated-server provisioning to the matching OVH adapter. The VM test root in `infra/clusters/vm-e2e/` uses `modules/talos-cluster-vm` with independent state.
 
-ADR-0016 governs the shared core and node adapters. Both source references use the same signed release tag. The cutover checks the address moves against existing state and verifies a clean plan after apply. Future version changes go through reviewed, exact-pin bumps. [ADR-0016](adr/0016-module-extraction-and-two-repo-topology.md) · [External module](https://github.com/xd-ventures/terraform-talos-cluster)
+ADR-0016 governs the shared core and node adapters. Both source references use the same signed release tag. The cutover moved eleven existing state addresses. The apply, subsequent no-change plan and cluster checks passed. The first scheduled drift check is tracked in [#326](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/326). Future version changes go through reviewed, exact-pin bumps. [ADR-0016](adr/0016-module-extraction-and-two-repo-topology.md) · [External module](https://github.com/xd-ventures/terraform-talos-cluster)
 
 ## System Architecture
 
@@ -164,11 +164,9 @@ This project deploys a **single control plane node** with `allowSchedulingOnCont
 
 The upgrade lifecycle is defined in [ADR-0013](adr/0013-upgrade-lifecycle-architecture.md):
 
-- **Inline-manifest content changes** (Cilium install Job, ZFS pool Job — e.g. Renovate image bumps) are applied live by `talos_machine_configuration_apply` during `tofu apply` — no reinstall (Phase 1, implemented; manifest content is deliberately excluded from the reinstall trigger). Note: certSANs and extraHostEntries changes remain in `triggers_replace` (main.tf) and still cause a full reinstall.
-- **Version upgrades** (`talos_version` change) via `tofu apply` trigger a full OVH BYOI reinstall in the default `reinstall` mode. This wipes the disk including etcd state and ZFS pools. Expected downtime: 15-30 minutes. Workloads redeploy automatically via ArgoCD.
-- **In-place OS upgrades** (Phase 2, implemented): with `upgrade_mode = "upgrade"`, version/extension changes run `talosctl upgrade --stage --preserve --wait` via OpenTofu instead of reinstalling — etcd and ZFS survive, A/B partitions give rollback ([#210](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/210)). Both flags are mandatory on this cluster (ZFS-on-system-disk, single-node etcd). The default remains `"reinstall"`; flipping the mode is a one-time operator event (see the Operations Runbook).
-
-See [ADR-0012](adr/0012-single-node-destructive-upgrades.md) for the original destructive-upgrade rationale.
+- The core applies inline-manifest changes to the node's Talos machine configuration. Confirm the Kubernetes object and running workload separately. Cilium chart updates and the etcd backup verifier each have a reconciliation procedure. [Cilium recovery](OPERATIONS_RUNBOOK.md#recover-a-cilium-version-mismatch) · [Backup verifier rollout](DISASTER_RECOVERY.md#rolling-out-the-backup-verifier-image)
+- The deployed server uses `upgrade_mode = "upgrade"`. An image or schematic change runs `talosctl upgrade --stage --preserve --wait` and reboots the single node while preserving etcd and ZFS. The default `reinstall` mode provisions the disk again. A mode change itself can replace the adopted server's reinstall trigger. [Operations runbook](OPERATIONS_RUNBOOK.md#talos-version-upgrade)
+- The signed adapter ignores the adopted legacy trigger entries for cluster-wide SANs, the derived host entry and network ranges. The firewall toggle and EPHEMERAL volume layout still participate in the trigger. [BYOI trigger rules](guides/OVH_BYOI_GUIDE.md#what-triggers-a-reinstall)
 
 ### Single-Node Trade-offs
 
@@ -190,7 +188,7 @@ The migration gate opens for a workload requiring node-level HA, a second worker
 
 OpenEBS ZFS LocalPV provisions volumes on the labelled storage node's existing mirror. A mirror tolerates a single device failure. Recovery from loss of the server requires an independent copy of the datasets. Longhorn becomes a candidate once two workers share a low-latency, same-provider storage network. etcd keeps its WAL on local storage. [Storage and recovery decisions](adr/0018-backup-restore-and-disaster-recovery.md)
 
-When enabled, talos-backup uploads encrypted etcd snapshots and a verification job checks decryption. A separate workflow copies recovery material off-provider. Snapshot verification and a full etcd restore exercise different failure paths. The first rehearsed restore, its elapsed time and remaining gaps are tracked in issue 318. [Recovery runbook](DISASTER_RECOVERY.md) · [Restore drill](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318)
+Talos-backup uploads encrypted etcd snapshots to OVH. A verification job checks decryption, and the daily offsite workflow copies snapshots and the encrypted configuration bundle to B2. It also exports encrypted ZFS streams for bound filesystem claims. A disposable PVC passed a byte-verified restore. Recoverability of each production claim depends on its latest successful export. The outstanding full etcd and replacement-provider restore evidence is tracked in issue 318. [Recovery runbook](DISASTER_RECOVERY.md) · [Restore drill](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318)
 
 ## Talos Host Binary Reference
 
@@ -220,9 +218,9 @@ for any Jobs that use `nsenter` or `hostPID`.
 
 | Failure | Impact | Recovery |
 |---------|--------|----------|
-| System disk failure | Cluster down | Reinstall via Terraform (~15 min) |
+| System disk failure | Single control plane unavailable | Diagnose the boot disk and mirror. If reimaging is necessary, provision with the original cluster PKI and recover etcd from a verified snapshot. |
 | Data disk failure | ZFS handles it | Replace disk, resilver |
-| Both disks fail | Full cluster loss | Reprovision the node and recover etcd from a verified encrypted snapshot. Dataset recovery requires an off-box copy made before the loss. Issue [#361](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/361) tracks PV backup. |
+| Both disks fail | Full cluster loss | Reprovision the node and recover etcd from a verified encrypted snapshot. Dataset recovery requires an off-box copy made before the loss. Restore each covered filesystem claim from its verified B2 stream. [PV restore procedure](DISASTER_RECOVERY.md#pv-backup-and-restore) |
 | Tailscale outage | No admin access | Emergency: disable firewall via iKVM |
 | Network partition | Workloads affected | Automatic recovery on reconnect |
 

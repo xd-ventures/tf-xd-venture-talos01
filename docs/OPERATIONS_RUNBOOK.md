@@ -2,6 +2,8 @@
 
 Step-by-step procedures for common operational tasks on the Talos Kubernetes cluster.
 
+Run local commands from the repository root with the consumer backend initialized under `infra/`. Use the intended cluster's kubeconfig and talosconfig. Keep saved plans and credentials in an operator-private workspace.
+
 ## Running Host Commands (No Shell on Talos)
 
 Talos has no shell and `talosctl` cannot execute arbitrary binaries on the host. The ZFS
@@ -20,21 +22,13 @@ Requires `kubectl` >= 1.27 for `--profile=sysadmin`. For kernel module checks us
 
 ## Talos Version Upgrade
 
-Version upgrades applied through `tofu apply` trigger a full OVH BYOI reinstall. This
-wipes the disk including etcd state and ZFS pools. Expected downtime: 15–30 minutes.
-Workloads redeploy automatically via ArgoCD.
-
-See [ADR-0013](adr/0013-upgrade-lifecycle-architecture.md) for the upgrade lifecycle
-architecture (config-only changes already apply without a reinstall — Phase 1; in-place
-OS upgrades are planned in [#210](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/210))
-and [ADR-0012](adr/0012-single-node-destructive-upgrades.md) for the original
-destructive-upgrade rationale.
+The persistent server uses `upgrade_mode = "upgrade"`. Talos version and schematic changes run a staged in-place upgrade through the signed module. The single control plane is unavailable during its reboot. The consumer default for a fresh deployment is `"reinstall"`, which writes a new disk image. Check the effective production tfvars and the planned actions before proceeding. [Upgrade lifecycle](adr/0013-upgrade-lifecycle-architecture.md) · [Single-node trade-offs](adr/0012-single-node-destructive-upgrades.md)
 
 ### Pre-Checks
 
 1. **Verify current cluster health**
    ```bash
-   export TALOSCONFIG=$PWD/talosconfig
+   : "${TALOSCONFIG:?set to an absolute path for this cluster}"
    talosctl health --wait-timeout 2m
    kubectl get nodes -o wide
    kubectl get pods -A --field-selector status.phase!=Running,status.phase!=Succeeded
@@ -46,39 +40,39 @@ destructive-upgrade rationale.
      nsenter -t 1 -m -- /usr/local/sbin/zpool status
    ```
 
-3. **Back up persistent data** — ZFS pools do not survive reinstall.
-   Export any data you need before proceeding.
+3. **Verify backups.** Check the latest encrypted etcd snapshot, the offsite configuration bundle and a recent stream for each required bound filesystem PVC. A full reinstall can overwrite the ZFS mirror. [Recovery coverage](DISASTER_RECOVERY.md#what-is-and-isnt-backed-up)
 
 4. **Verify Tailscale connectivity**
    ```bash
-   tailscale status | grep $(tofu output -raw tailscale_fqdn | cut -d. -f1)
-   tailscale ping $(tofu output -raw tailscale_fqdn)
+   tailscale ping "$(tofu -chdir=infra output -raw tailscale_fqdn)"
    ```
 
-5. **Review the Talos release notes** for the target version at
-   <https://www.talos.dev/latest/introduction/what-is-new/>
+5. **Review the Talos release notes** for the target version and check its Kubernetes compatibility.
 
-### Apply the Upgrade
+### Apply the upgrade
+
+In the authorized operator environment, set `TALOSCONFIG` to an absolute path, verify tailnet connectivity, and use the Talos CLI version appropriate for the cluster. Update `talos_version` or `talos_extensions` in the protected `infra/terraform.tfvars` and keep the GitOps secret synchronized. The ordinary CI apply runner joins the tailnet but lacks the CLI and talosconfig needed by the upgrade provisioner. Coordinate one state writer for the maintenance window. [GitOps setup](guides/GITOPS_SETUP.md#caveats)
 
 ```bash
-# 1. Update talos_version in terraform.tfvars
-#    talos_version = "v1.13.0"
+umask 077
+: "${UPGRADE_DIR:?set to an absolute, operator-private directory}"
+tofu -chdir=infra validate
+tflint --chdir=infra
+tofu -chdir=infra plan -out="$UPGRADE_DIR/upgrade.tfplan"
+tofu -chdir=infra show "$UPGRADE_DIR/upgrade.tfplan"
+```
 
-# 2. Validate
-tofu validate && tflint
+For an in-place image change, expect `module.talos.module.core.terraform_data.upgrade[0]` to be replaced. Check any accompanying schematic and configuration changes. **Stop if the plan replaces the OVH reinstall task, the adapter's reinstall trigger, machine secrets or the recorded bootstrap.** After reviewing the plan, apply that saved file:
 
-# 3. Plan — review the changes carefully
-tofu plan
-
-# 4. Apply — triggers reinstall
-tofu apply
+```bash
+tofu -chdir=infra apply "$UPGRADE_DIR/upgrade.tfplan"
 ```
 
 ### Post-Verification
 
-1. **Wait for Tailscale device to appear** (~3–5 minutes after reinstall completes)
+1. **Verify the existing node rejoins the tailnet after reboot**
    ```bash
-   tailscale status | grep $(tofu output -raw tailscale_fqdn | cut -d. -f1)
+   tailscale ping "$(tofu -chdir=infra output -raw tailscale_fqdn)"
    ```
 
 2. **Verify Talos version**
@@ -99,68 +93,19 @@ tofu apply
    hubble status
    ```
 
-5. **Verify ZFS pool** (if enabled) — the pool must be recreated after reinstall
+5. **Verify ZFS pool** (if enabled) — confirm the expected mirror is online and the existing volumes are readable
    ```bash
-   kubectl logs -n kube-system job/zfs-pool-setup
    kubectl debug node/$NODE -it --profile=sysadmin --image=alpine -- \
      nsenter -t 1 -m -- /usr/local/sbin/zpool status
    ```
 
-### Rollback
+### Upgrade failure and changes of mode
 
-If the upgrade fails:
+If apply fails, check the installed version, schematic, node health and ZFS pool before retrying. An interrupted apply can leave a node running the desired image. The provisioner compares both the server version and Image Factory schematic before staging another upgrade. A return to a previous version requires its own compatible image and reviewed plan. Use the console and the [failure recovery procedure](#failure-recovery) for a node that cannot boot.
 
-1. **Revert `talos_version`** in `terraform.tfvars` to the previous version.
-2. **Re-apply** to reinstall with the previous version:
-   ```bash
-   tofu apply
-   ```
-3. If the server is unreachable, see [Failure Recovery](#failure-recovery) below.
+The module invokes `talosctl upgrade --stage --preserve --wait`. Staging avoids the active ZFS mounts during installation. Preserving EPHEMERAL retains the single member's etcd data. For an in-place upgrade, verify the existing cluster and volumes after the reboot. [Signed upgrade runner](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/talos-core/scripts/rolling_upgrade.py)
 
-### In-Place Upgrades (`upgrade_mode = "upgrade"`)
-
-ADR-0013 Phase 2 (#210): with `upgrade_mode = "upgrade"` in terraform.tfvars,
-`talos_version` / `talos_extensions` changes no longer reinstall — `tofu apply`
-runs `talosctl upgrade --stage --preserve --wait` in-place. etcd, ZFS pools,
-and the Tailscale identity survive; A/B boot partitions give automatic
-rollback on a failed boot. Requirements: `talosctl` and a valid talosconfig
-(`./talosconfig` or `$TALOSCONFIG`) wherever `tofu apply` runs (not wired
-into the GitOps CI runner).
-
-> **Flipping `upgrade_mode` (either direction) restructures the reinstall
-> trigger and cascades ONE full reinstall on the next apply.** Choose one:
-> 1. Accept it: flip during a planned maintenance window (back up ZFS data
->    first) — the reinstall resets everything onto the new mode.
-> 2. Avoid it with state surgery (#268 procedure): after changing the
->    variable, pull the state, overwrite `terraform_data.reinstall_trigger`'s
->    `triggers_replace` with the values from a fresh targeted plan **keeping
->    the resource id unchanged**, bump the serial, push, and verify
->    `tofu plan` shows only the `talos_upgrade` resource change. Never
->    replace the trigger resource itself — its id feeds the config-drive
->    instance-id and would force the reinstall anyway.
-
-The upgrade resource skips itself when the node already runs the target
-version and schematic, so flipping the mode does not by itself reboot
-anything.
-
-Manual fallback (works in any mode, e.g. for testing a version before
-committing it to tfvars):
-
-```bash
-talosctl upgrade --image $(tofu output -raw talos_installer_image) \
-  --stage --preserve --wait
-```
-
-> **Warning**: `--stage` and `--preserve` are **mandatory** on this cluster
-> ([ADR-0013](adr/0013-upgrade-lifecycle-architecture.md)): `--stage` installs the
-> upgrade before ZFS mounts are active (avoids the unmount failure in
-> [siderolabs/talos#8800](https://github.com/siderolabs/talos/issues/8800)), and
-> `--preserve` keeps the EPHEMERAL partition — on a single-node cluster etcd cannot
-> rebuild from peers, so omitting it loses the cluster.
-
-> **Caution**: after a manual upgrade, `tofu plan` will show drift in
-> reinstall mode (state does not reflect the new version). In upgrade mode
-> the guard reconciles cleanly.
+Changing the adopted server's `upgrade_mode` alters the legacy reinstall tuple. It can replace the adapter trigger and the OVH installation even when the running image already matches. Handle a mode change as a separate maintenance operation with its own migration plan. The historical state migration in #268 applied to the pre-extraction addresses. Consult the current [adapter lifecycle](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/node-ovh-baremetal/main.tf) and [consumer move map](../modules/talos-cluster/moved.tf) before planning any state migration.
 
 ---
 
@@ -210,10 +155,7 @@ talosctl upgrade --image $(tofu output -raw talos_installer_image) \
    ./scripts/ovh-normal-boot.sh
    ```
 
-7. **If unrecoverable, reinstall from scratch**
-   ```bash
-   tofu apply -replace='ovh_dedicated_server_reinstall_task.talos'
-   ```
+7. **If the node requires reimaging**, follow the [planned reinstall and recovery procedure](DISASTER_RECOVERY.md#plan-an-intentional-reinstall).
 
 ### Tailscale Connection Lost (Server Running)
 
@@ -227,11 +169,7 @@ talosctl upgrade --image $(tofu output -raw talos_installer_image) \
    tailscale status
    ```
 
-3. **Force a new Tailscale auth key** (the existing key may be expired/consumed)
-   ```bash
-   tofu taint 'tailscale_tailnet_key.talos[0]'
-   tofu apply
-   ```
+3. **Check the resident node identity.** A consumed join key is expected on a running node. Use console access to inspect the extension and the tailnet device before considering a new install. [Key recovery](DISASTER_RECOVERY.md#scenario-2-tailscale-key-expired-or-consumed)
 
 4. **If the firewall is blocking and Tailscale is down** — you are locked out.
    Use iKVM/IPMI console or rescue mode to diagnose.
@@ -271,7 +209,6 @@ talosctl upgrade --image $(tofu output -raw talos_installer_image) \
 
 1. **Check the setup job logs**
    ```bash
-   kubectl logs -n kube-system job/zfs-pool-setup
    ```
 
 2. **Verify the ZFS kernel module is loaded**
@@ -324,14 +261,14 @@ talosctl upgrade --image $(tofu output -raw talos_installer_image) \
 
 | Task | Command |
 |------|---------|
-| Get kubeconfig | `tofu output -raw kubeconfig > kubeconfig && chmod 600 kubeconfig` |
-| Get talosconfig | `tofu output -raw talosconfig > talosconfig && chmod 600 talosconfig` |
+| Get kubeconfig | `(umask 077 && tofu -chdir=infra output -raw kubeconfig > kubeconfig)` |
+| Get talosconfig | `(umask 077 && tofu -chdir=infra output -raw talosconfig > talosconfig)` |
 | Check server status | `./scripts/ovh-server-status.sh` |
 | Boot to rescue mode | `./scripts/ovh-rescue-boot.sh` |
 | Return to normal boot | `./scripts/ovh-normal-boot.sh` |
 | Request IPMI access | `./scripts/ovh-ipmi-access.sh` |
-| Force reinstall | `tofu apply -replace='ovh_dedicated_server_reinstall_task.talos'` |
-| Validate config | `tofu validate && tflint` |
+| Plan an authorized reinstall | [Review the generation replacement and recovery steps](DISASTER_RECOVERY.md#plan-an-intentional-reinstall) |
+| Validate config | `tofu -chdir=infra validate && tflint --chdir=infra` |
 | Run all pre-commit checks | `pre-commit run --all-files` |
 
 ## Related Documents

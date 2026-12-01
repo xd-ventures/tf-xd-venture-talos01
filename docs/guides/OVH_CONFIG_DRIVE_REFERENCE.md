@@ -104,8 +104,8 @@ When you reinstall the server, a fresh config drive is normally created with the
 > supplied metadata. If the `instance-id` in `configDriveMetadata` is identical to the
 > previous install, OVH has been observed to **reuse the old config drive content even
 > when `configDriveUserData` changed**. This project therefore derives `instance-id`
-> from the reinstall trigger (`${cluster_name}-${trigger_id}` in `main.tf`) so every
-> reinstall gets a unique instance ID and a freshly written config drive.
+> from the hostname and reinstall trigger ID. Replacing the trigger gives the planned
+> reinstall a fresh instance ID. [Signed adapter implementation](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/node-ovh-baremetal/main.tf)
 
 Cloud-init uses the `uuid` field as an instance ID to detect first boot vs. subsequent boots. For a custom OS, you should implement similar logic: read the UUID on first boot, cache it somewhere persistent, and skip re-initialization on subsequent boots when the UUID matches.
 

@@ -2,6 +2,8 @@
 
 Step-by-step recovery procedures for each failure mode in the Talos cluster.
 
+Run local commands from the repository root with the production backend initialized under `infra/`. Use an operator-private shell for state, machine configuration, snapshots and plans. These files contain credentials.
+
 ## Scenario 1: OVH Reinstall Fails
 
 The `ovh_dedicated_server_reinstall_task` resource may fail due to OVH API
@@ -19,78 +21,39 @@ transient errors, timeouts, or infrastructure issues on OVH's side.
    ./scripts/ovh-server-status.sh
    ```
 
-2. **Retry via Terraform** — transient errors often resolve on retry:
-   ```bash
-   tofu apply -replace='ovh_dedicated_server_reinstall_task.talos'
-   ```
+2. Check the console and the OVH task history. A lost apply response can leave the server installed and healthy. If a task is running, wait for that task. If the machine boots, check Talos and Kubernetes before requesting another install.
+3. For an incomplete install that requires writing the disks again, use the [planned reinstall procedure](#plan-an-intentional-reinstall). Reimaging a previously running production node also requires a recovery path for etcd and its persistent volumes.
 
-3. **If retries fail, reinstall manually via the OVH Python SDK**:
-   ```python
-   import ovh
-   client = ovh.Client()  # reads OVH_* env vars
+### Plan an intentional reinstall
 
-   result = client.post(
-       f'/dedicated/server/{service_name}/reinstall',
-       operatingSystem='byoi_64',
-       customizations={
-           'hostname': 'talos-cluster',
-           'imageURL': '<talos-image-url>',
-           'imageType': 'qcow2',
-           'efiBootloaderPath': '\\EFI\\BOOT\\BOOTX64.EFI',
-           'configDriveUserData': '<base64-encoded-machine-config>',
-           'configDriveMetadata': {
-               'instance-id': '<unique-id>',
-               'local-hostname': 'talos-cluster',
-           },
-       }
-   )
-   task_id = result['taskId']
-   ```
+This procedure is for an authorized disk wipe of the existing single-node deployment. Confirm the target server, the maintenance window, and workable independent copies of etcd, configuration and each dataset to recover. Verify snapshot decryption before the wipe. Check for active OVH tasks and coordinate with the state writer. For recovery on replacement hardware with an unavailable backend, follow [Scenario 8](#scenario-8-full-loss-recovery-from-the-off-provider-copy-ovh-gone).
 
-   Then monitor the task:
-   ```bash
-   ./scripts/ovh-wait-task.sh <task_id>
-   ```
+From the repository root, save the plan in a private directory on encrypted or memory-backed storage:
 
-4. **After manual reinstall, reconcile state**:
-   ```bash
-   tofu state rm ovh_dedicated_server_reinstall_task.talos
-   tofu apply
-   ```
+```bash
+umask 077
+: "${RECOVERY_DIR:?set to an absolute, operator-private directory}"
+tofu -chdir=infra plan \
+  -replace='module.talos.module.node.terraform_data.reinstall' \
+  -out="$RECOVERY_DIR/reinstall.tfplan"
+tofu -chdir=infra show "$RECOVERY_DIR/reinstall.tfplan"
+```
 
----
+Check for replacement of the adapter trigger and `module.talos.module.node.ovh_dedicated_server_reinstall_task.this`. With Tailscale enabled, the same plan must also replace `module.talos.module.core.terraform_data.cleanup["seed"]` and `module.talos.module.core.tailscale_tailnet_key.node["seed"]`. The trigger gives the config drive a fresh instance ID. The core removes the old node identity and supplies a new single-use join key. Review every other planned action. Stop if the server registration, machine secrets or recorded bootstrap would be replaced. If the plan cannot refresh state, diagnose the failed read before proceeding.
+
+Once the operator has approved that exact plan, apply it from the private shell:
+
+```bash
+tofu -chdir=infra apply "$RECOVERY_DIR/reinstall.tfplan"
+```
+
+The recorded bootstrap resource runs only once. An empty etcd on a reimaged seed needs the snapshot recovery in Scenario 7. A partially completed apply can leave a newly installed node waiting for recovery. Check the OVH task, console and Talos services before retrying. After recovering the cluster, review a full plan and verify the node, workloads and restored data.
 
 ## Scenario 2: Tailscale Key Expired or Consumed
 
-The Tailscale auth key is single-use (`TS_AUTH_ONCE=true`) and expires after 1 hour.
-If a reinstall is needed and the key has already been consumed:
+Each node gets a single-use preauthorized join key with a one-hour lifetime. The key uses `recreate_if_invalid = "never"`. Expiry after registration is expected. The registered node keeps its own identity. [Signed core identity configuration](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/talos-core/identity.tf)
 
-### Symptoms
-
-- Precondition error: "Tailscale is enabled but auth key is empty"
-
-> **Note**: `tofu plan` will **not** show the key resource needing recreation — the
-> key sets `recreate_if_invalid = "never"` (tailscale.tf) precisely so that hourly
-> expiry does not churn plans (#129). An expired key only surfaces via the
-> precondition error or a failed device registration after reinstall.
-
-### Recovery
-
-```bash
-# Force a new auth key
-tofu taint 'tailscale_tailnet_key.talos[0]'
-
-# Re-apply — generates fresh key and triggers reinstall
-tofu apply
-```
-
-If the Tailscale device already exists from a previous install:
-
-```bash
-# Clean up stale devices manually
-python3 scripts/tailscale-device-cleanup.py
-# (Set TS_CLEANUP_HOSTNAME=<hostname> and TAILSCALE_OAUTH_CLIENT_ID/SECRET)
-```
+For a running node that loses connectivity, inspect its device registration, ACLs and extension logs through a working console or Talos API path. Rotating a join key by itself cannot deliver it to an existing config drive. If an initial install failed to join and a disk rewrite is required, use the [planned reinstall procedure](#plan-an-intentional-reinstall). Replacing the complete generation refreshes the key and delivers it at first boot.
 
 ---
 
@@ -172,50 +135,19 @@ dmesg | tail -100
 Terraform state may become inconsistent after a partial failure (e.g., the reinstall
 task ran but Terraform crashed before recording it).
 
-### Diagnose State Issues
+### Diagnose state and reconcile the provider operation
 
 ```bash
-# List all resources in state
-tofu state list
-
-# Check specific resource
-tofu state show ovh_dedicated_server_reinstall_task.talos
+umask 077
+: "${RECOVERY_DIR:?set to an absolute, operator-private directory}"
+tofu -chdir=infra state pull > "$RECOVERY_DIR/before-recovery.tfstate"
+tofu -chdir=infra state list
+tofu -chdir=infra state show 'module.talos.module.node.ovh_dedicated_server_reinstall_task.this'
+./scripts/ovh-server-status.sh
+tofu -chdir=infra plan
 ```
 
-### Remove Stale Resources
-
-> **CAUTION**: Always back up state before removing resources. State removal is irreversible.
-
-```bash
-# Back up current state first
-tofu state pull > state-backup.json
-```
-
-If a resource exists in state but not in reality:
-
-```bash
-tofu state rm ovh_dedicated_server_reinstall_task.talos
-```
-
-### Targeted Apply
-
-After cleaning up state, re-apply only the affected resources:
-
-```bash
-tofu apply -target=ovh_dedicated_server_reinstall_task.talos
-```
-
-### Full State Reconciliation
-
-If multiple resources are out of sync:
-
-```bash
-# Plan to see what Terraform thinks needs to change
-tofu plan
-
-# Apply with careful review
-tofu apply
-```
+Compare the recorded task with the OVH task history and current machine health. The resource represents an installation operation. Removing it from state makes OpenTofu propose a **new disk wipe**. If state lost the record of a successful task, recover the matching record from the backend version history under an exclusive writer window. Check the state lineage, serial and intervening resource changes before any repair. If a new installation is necessary, follow the [planned reinstall procedure](#plan-an-intentional-reinstall). After a repair, run a full plan against the configured backend and verify service health.
 
 ---
 
@@ -251,19 +183,14 @@ mount $(blkid -L config-2) /mnt/config
 cat /mnt/config/openstack/latest/user_data
 ```
 
-If the config is corrupted, the only fix is to reinstall:
-
-```bash
-./scripts/ovh-normal-boot.sh
-tofu apply -replace='ovh_dedicated_server_reinstall_task.talos'
-```
+If the active machine configuration is healthy, a config-drive fault alone does not require wiping a running node. When the machine cannot boot and the drive needs to be regenerated, correct the source, return the server to normal boot with `./scripts/ovh-normal-boot.sh` from the operator checkout, and follow the [planned reinstall procedure](#plan-an-intentional-reinstall).
 
 ### Prevention
 
 - Config drive user data is base64-encoded to prevent OVH escape processing
   (see [RCA](incidents/2026-02-config-drive-yaml-parse.md))
 - Template validation runs in CI via `scripts/validate-templates.py`
-- Preconditions check for empty auth keys and image URLs before reinstall
+- The adapter checks identity readiness and a nonempty rendered configuration before reinstall
 
 ---
 
@@ -285,56 +212,11 @@ End-to-end procedure to recover from a completely non-functional state.
    ./scripts/ovh-server-status.sh
    ```
 
-2. **Clean up Terraform state** (if corrupted)
-   ```bash
-   tofu state list
-   # Remove any resources that are stuck
-   tofu state rm ovh_dedicated_server_reinstall_task.talos
-   ```
-
-3. **Clean up stale Tailscale devices**
-   ```bash
-   TS_CLEANUP_HOSTNAME=<hostname> python3 scripts/tailscale-device-cleanup.py
-   ```
-
-4. **Force a fresh Tailscale key**
-   ```bash
-   tofu taint 'tailscale_tailnet_key.talos[0]'
-   ```
-
-5. **Trigger full reinstall**
-   ```bash
-   tofu apply
-   ```
-
-6. **Wait for Tailscale device** (~3–5 minutes)
-   ```bash
-   tailscale status | grep <hostname>
-   ```
-
-7. **Verify cluster health**
-   ```bash
-   tofu output -raw kubeconfig > kubeconfig && chmod 600 kubeconfig
-   export KUBECONFIG=$PWD/kubeconfig
-
-   kubectl get nodes
-   kubectl get pods -A
-   ```
-
-8. **Verify ZFS pool** (if enabled) — Talos has no shell, so run `zpool` from a
-   privileged debug pod in the host mount namespace:
-   ```bash
-   kubectl logs -n kube-system job/zfs-pool-setup
-
-   NODE=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
-   kubectl debug node/$NODE -it --profile=sysadmin --image=alpine -- \
-     nsenter -t 1 -m -- /usr/local/sbin/zpool status
-   ```
-
-9. **Restore cluster state and data.** Recover etcd (Scenario 7) so the
-   rebuilt node comes back as the same cluster rather than an empty one. See
-   [What Is and Isn't Backed Up](#what-is-and-isnt-backed-up) for the ZFS/PV
-   data caveat — pool contents are **not** currently recoverable from backup.
+2. **Locate the recovery material.** Verify that the state and configuration bundle, etcd snapshot, decryption identities and required PV streams are available. For loss of the server or backend, use Scenario 8.
+3. **Reimage only when required.** For the existing server and backend, review the [intentional reinstall plan](#plan-an-intentional-reinstall). Wait for the OVH task and the new Talos API endpoint on the tailnet.
+4. **Recover etcd before checking Kubernetes health.** With the original cluster PKI and empty etcd on the replacement node, use Scenario 7 to bootstrap from the verified snapshot.
+5. **Recover application data.** Check the ZFS mirror and bound claim inventory, then follow [PV backup and restore](#pv-backup-and-restore) for each required filesystem. Verify the restored bytes and workload access. A recreated pool starts empty.
+6. **Verify the cluster.** Run the full cluster checks against the recovered node and review a full provider plan before resuming the ordinary state writer.
 
 ---
 
@@ -348,7 +230,7 @@ Restore is only as good as the backup. Know the boundary before you need it.
 | **Talos machine secrets** (PKI, etcd/k8s CA) | ✅ (inside OpenTofu state) | OpenTofu state → offsite config bundle `config/<date>/config-bundle.tar.gz.age` | Scenario 8 |
 | **OpenTofu state, `terraform.tfvars`, `backend.tfvars`** | ✅ daily | Offsite config bundle | Scenario 8 |
 | **Repo / machine config source** | ✅ daily (git bundle) | Offsite config bundle (`repo.bundle`) | Scenario 8 |
-| **Workloads / add-ons** | ⤴️ rebuilt from Git (not backed up as data) | Git (ArgoCD app-of-apps once #319 lands) | GitOps re-sync |
+| **Workloads / add-ons** | ⤴️ rebuilt from Git (not backed up as data) | Git (Argo CD app-of-apps) | GitOps re-sync |
 | **ZFS-LocalPV filesystem data** | Daily for bound filesystem claims, or on demand | Encrypted full stream under B2 `pv/<volume-handle>/` | [PV restore](#pv-backup-and-restore) |
 
 A recreated mirror starts empty. Path (c) has been rehearsed with a disposable claim. The Offsite Backup workflow
@@ -530,7 +412,7 @@ talosctl -n "$NODE_IP" reset --graceful=false --reboot --system-labels-to-wipe=E
 ```
 
 > This wipes the **EPHEMERAL** partition (etcd + container state). The ZFS
-> `tank` pool lives on separate disks and **survives** this reset; the persisted
+> `tank` pool uses separate partitions and **survives** this EPHEMERAL-only reset; the persisted
 > machine config on the STATE partition also survives. Wait until etcd reports
 > `STATE: Preparing` before continuing:
 

@@ -17,9 +17,9 @@ Infrastructure-as-Code for deploying a production-ready Talos Kubernetes cluster
 - **GitOps Ready**: ArgoCD integration for application deployment
 - **Automated Bootstrapping**: Single `tofu apply` provisions the cluster, including ZFS pool creation (when enabled)
 
-The persistent cluster runs on one dedicated server. With `upgrade_mode = "upgrade"`, OpenTofu stages Talos version and extension changes in place, preserving etcd and ZFS across the reboot. The default `reinstall` mode reprovisions the disks. Check the current mode and the planned actions before changing either the image or mode. [Upgrade lifecycle](docs/adr/0013-upgrade-lifecycle-architecture.md) · [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
+The persistent cluster runs on one dedicated server with `upgrade_mode = "upgrade"`. OpenTofu stages Talos version and extension changes in place, preserving etcd and ZFS across the reboot. The consumer default for new deployments, `reinstall`, reprovisions the disks. Check the current mode and the planned actions before changing either the image or mode. [Upgrade lifecycle](docs/adr/0013-upgrade-lifecycle-architecture.md) · [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
 
-The consumer under `infra/` uses the signed v0.1.0 release of the Talos core and OVH bare-metal adapter. Consumer-owned storage and backup configuration lives in `modules/talos-cluster/`. A separate VM configuration supports disposable multi-node testing. [Module boundaries and migration](docs/adr/0016-module-extraction-and-two-repo-topology.md)
+The consumer under `infra/` uses the signed v0.1.0 release of the Talos core and OVH bare-metal adapter. To upgrade the module, verify the release signature and update both exact Git tag references together in the consumer wrapper. Review its production plan before applying. The wrapper also owns the storage and backup configuration. A separate VM configuration supports disposable multi-node testing. [Signed release](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.0) · [Consumer wrapper](modules/talos-cluster/main.tf) · [Module boundaries](docs/adr/0016-module-extraction-and-two-repo-topology.md)
 
 ## Architecture Overview
 
@@ -171,7 +171,8 @@ tofu apply
 ### 4. Access the Cluster
 
 ```bash
-# Save kubeconfig
+# Save client credentials in a private operator directory
+umask 077
 tofu output -raw kubeconfig > kubeconfig
 export KUBECONFIG=$PWD/kubeconfig
 
@@ -186,53 +187,18 @@ export TALOSCONFIG=$PWD/talosconfig
 ## Deployment Demo
 
 <details>
-<summary><strong>Sample terminal output</strong> — what a successful deployment looks like</summary>
+<summary><strong>Example first deployment</strong></summary>
+
+The exact actions depend on enabled features. After importing the dedicated server and reviewing the plan, selected resource addresses on a first deployment with Tailscale enabled look like this:
 
 ```console
-$ tofu apply
-  # ...plan output omitted...
-
-  Plan: 13 to add, 0 to change, 0 to destroy.
-
-  Changes to Outputs:
-  + cluster_endpoint_actual = "https://talos-cluster.example-tailnet.ts.net:6443"
-  + server_ip              = (known after apply)
-  + tailscale_fqdn         = "talos-cluster.example-tailnet.ts.net"
-  + zfs_pool_info          = { status = "ENABLED", pool_name = "tank", topology = "mirror" }
-
-  Do you want to perform these actions?
-    OpenTofu will perform the actions described above.
-    Only 'yes' will be accepted to approve.
-
-    Enter a value: yes
-
-  ovh_dedicated_server.talos01: Refreshing...
-  talos_machine_secrets.this: Creating...
-  talos_image_factory_schematic.this: Creating...
-  tailscale_tailnet_key.talos[0]: Creating...
-  talos_image_factory_schematic.this: Creation complete after 2s [id=ce4c98...]
-  tailscale_tailnet_key.talos[0]: Creation complete after 1s
-  ovh_dedicated_server_reinstall_task.talos: Creating...
-  ovh_dedicated_server_reinstall_task.talos: Still creating... [5m0s elapsed]
-  ovh_dedicated_server_reinstall_task.talos: Still creating... [10m0s elapsed]
-  ovh_dedicated_server_reinstall_task.talos: Creation complete after 12m34s
-  talos_machine_bootstrap.this: Creating...
-  talos_machine_bootstrap.this: Still creating... [1m0s elapsed]
-  talos_machine_bootstrap.this: Creation complete after 1m42s
-  talos_cluster_kubeconfig.this: Creating...
-  talos_cluster_kubeconfig.this: Creation complete after 3s
-
-  Apply complete! Resources: 13 added, 0 changed, 0 destroyed.
-
-  Outputs:
-
-  cluster_endpoint_actual = "https://talos-cluster.example-tailnet.ts.net:6443"
-  cluster_health_status  = "skipped (Tailscale enabled - verify manually)"
-  firewall_enabled       = false
-  firewall_warning       = "WARNING: Firewall is DISABLED — enable with: enable_firewall = true"
-  server_ip              = "203.0.113.42"
-  tailscale_enabled      = true
-  tailscale_fqdn         = "talos-cluster.example-tailnet.ts.net"
+module.talos.module.node.ovh_dedicated_server.this: Refreshing state...
+module.talos.module.core.talos_machine_secrets.this: Creating...
+module.talos.module.core.talos_image_factory_schematic.class["baremetal"]: Creating...
+module.talos.module.core.tailscale_tailnet_key.node["seed"]: Creating...
+module.talos.module.node.ovh_dedicated_server_reinstall_task.this: Creating...
+module.talos.module.core.talos_machine_bootstrap.seed: Creating...
+module.talos.module.core.talos_cluster_kubeconfig.this: Creating...
 ```
 
 ```console
@@ -405,9 +371,7 @@ tofu apply
 OpenTofu applies inline-manifest changes to the node's Talos machine configuration. For Cilium, also verify the running agent version. A healthy DaemonSet and a TTL-cleaned installer Job can coexist with an older Helm release. [In-place Cilium recovery](docs/OPERATIONS_RUNBOOK.md#recover-a-cilium-version-mismatch)
 
 > [!NOTE]
-> certSANs and extraHostEntries changes still trigger a full reinstall — they are part
-> of the reinstall trigger (see `local.legacy_trigger` in
-> `modules/talos-cluster/talos.tf` for the adopted server’s trigger inputs).
+> For the adopted server, the adapter ignores the legacy trigger entries for cluster endpoint SANs and the derived host entry. Check the full plan for any other changes requiring a reinstall. [BYOI trigger rules](docs/guides/OVH_BYOI_GUIDE.md#what-triggers-a-reinstall)
 
 ## Troubleshooting
 
