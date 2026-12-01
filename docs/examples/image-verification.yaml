@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+# See docs/guides/IMAGE_VERIFICATION.md for the test procedure.
+apiVersion: v1alpha1
+kind: ImageVerificationConfig
+rules:
+  - image: registry.k8s.io/kube-apiserver
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/kube-controller-manager
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/kube-scheduler
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/coredns/coredns
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/etcd
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/pause
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/networking/kube-network-policies
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/sig-storage/csi-node-driver-registrar
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/sig-storage/csi-provisioner
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/sig-storage/csi-resizer
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/sig-storage/csi-snapshotter
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
+  - image: registry.k8s.io/sig-storage/snapshot-controller
+    keyless:
+      issuer: https://accounts.google.com
+      subject: krel-trust@k8s-releng-prod.iam.gserviceaccount.com
