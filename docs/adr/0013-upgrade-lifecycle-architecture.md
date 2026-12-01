@@ -1,5 +1,9 @@
 # ADR-0013: Upgrade Lifecycle Architecture
 
+> **Phase 3 implementation (2026-12-01).** The signed v0.1.0 module contains the rolling-upgrade driver. Its first six-node test stopped at worker drain because the worker endpoint could not serve the Talos kubeconfig RPC. Module PR #44 routes that request through a surviving control plane while retaining the worker as the upgrade target. [Released driver test](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46642158409) · [Endpoint correction](https://github.com/xd-ventures/terraform-talos-cluster/pull/44)
+>
+> With the correction, three workers and three control planes completed a Talos v1.13.4 to v1.13.5 upgrade on disposable KVM guests. Two worker upgrades overlapped. Control planes upgraded one at a time with an etcd health check between them. The test recorded confirmed Kubernetes writes throughout the rollout. The persistent consumer still runs v0.1.0 on one node. The protected OVH upgrade matrix and the post-upgrade checks on a persistent multi-node cluster remain pending. [Six-node rollout and teardown](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46644515352/job/142636341469) · [Provider matrix](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/334) · [Consumer acceptance](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/211)
+
 > **Note** (2026-07-08): Phase 2 implemented (#210) with one deviation: the
 > `upgrade_mode` default is `"reinstall"` (not the suggested `"upgrade"`),
 > because changing the reinstall-trigger structure cascades a full reinstall

@@ -1,5 +1,7 @@
 # ADR-0008: Tailscale Authentication Strategy for Terraform
 
+> **Consumer cutover (2026-12-01).** The production consumer adopted the signed v0.1.0 core. OpenTofu moved the single node’s existing Tailscale key and cleanup state to the core addresses keyed by `seed`. The moves preserved the node’s registration. [Cutover and live checks](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/326#issuecomment-7309034847) · [State moves](../../modules/talos-cluster/moved.tf)
+
 > **Module amendment (2026-11-30).** In the extracted core each node gets its own single-use auth key. Its adapter supplies a node-scoped installation generation. A fresh generation cleans up stale registrations and requests a fresh key for that node. Peer names are supplied to cleanup to protect siblings. The current consumer still uses its single-node implementation pending the moves-only cutover. [ADR-0016](0016-module-extraction-and-two-repo-topology.md) · [Core implementation](https://github.com/xd-ventures/terraform-talos-cluster/pull/10)
 
 > **Note** (2026-07-06): Two amendments since acceptance:

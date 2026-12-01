@@ -1,5 +1,7 @@
 # ADR-0009: Tailscale IP Address Resolution for Terraform Operations
 
+> **Consumer cutover (2026-12-01).** The production consumer now uses the signed v0.1.0 core’s per-node device lookup for its single control plane. The consumer exports the resolved address for the Kubernetes and Helm providers. [Consumer outputs](../../modules/talos-cluster/outputs.tf) · [Provider endpoint](../../infra/argocd.tf) · [Post-cutover checks](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/326#issuecomment-7309034847)
+
 > **Module amendment (2026-11-30).** The extracted core looks up the configured tailnet hostname for each node after the matching adapter's provisioning handle becomes available. The resolved addresses feed API calls and the control-plane endpoint list in talosconfig. The Kubernetes API endpoint is supplied independently as a stable URL. The current consumer still follows the single-node lookup described below pending cutover. [ADR-0016](0016-module-extraction-and-two-repo-topology.md) · [Core implementation](https://github.com/xd-ventures/terraform-talos-cluster/pull/10)
 
 ## Status
