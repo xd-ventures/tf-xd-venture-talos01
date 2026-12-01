@@ -11,6 +11,12 @@ activates), changes this Status to Accepted, and updates the README index row �
 status-flip edit is the sanctioned exception to the append-only ADR rule, mirroring
 the amendment-note precedent.
 
+### Provider boot evidence, 2026-12-01
+
+The July check established that both providers offer an iPXE path to Talos Image Factory. Booting an hourly node, applying its machine configuration, reaching it over Tailscale, rebooting from disk and verifying teardown are still pending for both providers.
+
+Try Latitude.sh first because its provider accepts a Factory URL directly and publishes a Talos example. Select hourly billing explicitly because its default is monthly. Cherry Servers expects a base64-encoded iPXE program and supports custom iPXE on a subset of plans. The two hardware trials will determine which adapter to implement first. [Latitude.sh server schema](https://github.com/latitudesh/terraform-provider-latitudesh/blob/v4.8.1/docs/resources/server.md) · [Cherry Servers server schema](https://github.com/cherryservers/terraform-provider-cherryservers/blob/v1.6.1/docs/resources/server.md) · [Adapter contract and trial record](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/343#issuecomment-7296682446)
+
 ## Date
 2026-07-09
 
