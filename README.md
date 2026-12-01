@@ -402,7 +402,7 @@ tofu apply
 
 ### Configuration Updates (no reinstall)
 
-Inline-manifest content changes (the Cilium install Job, the ZFS pool Job — e.g. Renovate image bumps) are applied live during `tofu apply` via `talos_machine_configuration_apply` — no reinstall and no manual `talosctl apply-config` needed (running it by hand would drift the node from what OpenTofu manages).
+OpenTofu applies inline-manifest changes to the node's Talos machine configuration. For Cilium, also verify the running agent version. A healthy DaemonSet and a TTL-cleaned installer Job can coexist with an older Helm release. [In-place Cilium recovery](docs/OPERATIONS_RUNBOOK.md#recover-a-cilium-version-mismatch)
 
 > [!NOTE]
 > certSANs and extraHostEntries changes still trigger a full reinstall — they are part

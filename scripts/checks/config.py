@@ -22,6 +22,7 @@ Test plan:
 """
 
 import json
+import re
 import time
 
 from checks import CheckContext, run_kubectl, run_talosctl
@@ -81,6 +82,7 @@ def run(ctx: CheckContext, tap: TAPProducer) -> None:
     if not node_ready:
         tap.skip("Cilium install Job completed", reason="node not ready")
         tap.skip("Cilium DaemonSet is ready", reason="node not ready")
+        tap.skip("Running Cilium agents match the configured chart version", reason="node not ready")
         if ctx.zfs_pool_enabled:
             tap.skip("ZFS pool Job completed", reason="node not ready")
         tap.skip("CoreDNS pods running", reason="node not ready")
@@ -107,6 +109,8 @@ def run(ctx: CheckContext, tap: TAPProducer) -> None:
             error=result.stderr.strip() if result.returncode != 0 else "",
         )
 
+    _check_cilium_version(ctx, tap)
+
     # 8. ZFS pool Job (conditional)
     if ctx.zfs_pool_enabled:
         _check_job(ctx, tap, "zfs-pool-setup", "kube-system", "ZFS pool Job completed")
@@ -131,6 +135,37 @@ def run(ctx: CheckContext, tap: TAPProducer) -> None:
     # 11. ArgoCD (conditional)
     if ctx.argocd_enabled:
         _check_argocd(ctx, tap)
+
+
+def _check_cilium_version(ctx: CheckContext, tap: TAPProducer) -> None:
+    description = "Running Cilium agents match the configured chart version"
+    manifest = run_talosctl(ctx, "get", "manifest", "99-cilium-install", "-o", "json")
+    pods = run_kubectl(ctx, "get", "pods", "-n", "kube-system", "-l", "k8s-app=cilium", "-o", "json")
+    if manifest.returncode or pods.returncode:
+        tap.not_ok(description, error="Could not read the install manifest or agent pods")
+        return
+    try:
+        job = next(item for item in json.loads(manifest.stdout)["spec"]
+                   if item["kind"] == "Job" and item["metadata"]["name"] == "cilium-install")
+        runner = next(c for c in job["spec"]["template"]["spec"]["containers"] if c["name"] == "cilium-install")
+        versions = re.findall(r"--version\s+(\d+\.\d+\.\d+)(?=\s|$)", "\n".join(runner["command"]))
+        if len(versions) != 1:
+            raise ValueError("ambiguous installer pin")
+        expected = versions[0]
+        running = [pod for pod in json.loads(pods.stdout)["items"] if not pod["metadata"].get("deletionTimestamp")]
+        observed = []
+        for pod in running:
+            result = run_kubectl(ctx, "exec", "-n", "kube-system", pod["metadata"]["name"],
+                                 "-c", "cilium-agent", "--", "cilium-dbg", "version")
+            match = re.search(r"^Daemon:\s+(\d+\.\d+\.\d+)(?:\s|$)", result.stdout, re.MULTILINE)
+            observed.append(match.group(1) if result.returncode == 0 and match else "unavailable")
+    except (ValueError, KeyError, TypeError, StopIteration):
+        tap.not_ok(description, error="Could not identify the chart pin or live Cilium agent pods")
+        return
+    if observed and all(version == expected for version in observed):
+        tap.ok(description)
+    else:
+        tap.not_ok(description, expected=expected, actual=", ".join(sorted(set(observed))) or "no agents")
 
 
 def _check_extensions(ctx: CheckContext, tap: TAPProducer) -> None:
