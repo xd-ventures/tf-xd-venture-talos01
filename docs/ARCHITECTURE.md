@@ -29,16 +29,16 @@ ADR-0016 governs the shared core and node adapters. Both source references use t
 │  │                                                                │  │
 │  │  ┌────────────────────────────────────────────────────────┐    │  │
 │  │  │              Kubernetes Control Plane                  │    │  │
-│  │  │   • API Server (6443) - Tailscale access only          │    │  │
-│  │  │   • etcd - localhost only                              │    │  │
+│  │  │   • API Server (6443) - operator access via Tailscale  │    │  │
+│  │  │   • etcd - one member, metrics on loopback             │    │  │
 │  │  │   • Controller Manager, Scheduler                      │    │  │
 │  │  └────────────────────────────────────────────────────────┘    │  │
 │  │                                                                │  │
 │  │  ┌────────────────────────────────────────────────────────┐    │  │
 │  │  │                      Workloads                         │    │  │
-│  │  │   • Grafana (playground)                               │    │  │
-│  │  │   • Temporal (workflow engine)                         │    │  │
-│  │  │   • Other internal tools                               │    │  │
+│  │  │   • Argo CD and the guestbook application              │    │  │
+│  │  │   • OpenEBS ZFS LocalPV                                │    │  │
+│  │  │   • etcd snapshot and verification jobs                │    │  │
 │  │  └────────────────────────────────────────────────────────┘    │  │
 │  └────────────────────────────────────────────────────────────────┘  │
 │                                                                      │
@@ -105,8 +105,8 @@ ADR-0016 governs the shared core and node adapters. Both source references use t
 |-----------|------------|---------|
 | System Disk | NVMe (Talos-managed) | OS, etcd, ephemeral |
 | Data Storage | ZFS Mirror | Persistent volumes |
-| PV Provisioner | local-path-provisioner (planned — not yet deployed) | Kubernetes PVs |
-| Backup | Velero (planned) | Disaster recovery |
+| PV provisioner | OpenEBS ZFS LocalPV CSI | The default `openebs-zfspv` StorageClass binds filesystem claims to the pool-labelled node. [StorageClass](../gitops/manifests/storage/storageclass.yaml) |
+| Backup | talos-backup and the Offsite Backup workflow | Encrypted etcd snapshots in OVH and an off-provider B2 copy. B2 also holds the encrypted configuration bundle and streams for backed-up filesystem PVCs. [Recovery coverage](DISASTER_RECOVERY.md#what-is-and-isnt-backed-up) |
 
 ### Management Layer
 
@@ -114,38 +114,26 @@ ADR-0016 governs the shared core and node adapters. Both source references use t
 |-----------|------------|---------|
 | IaC | OpenTofu/Terraform | Infrastructure as Code |
 | State Backend | OVH Object Storage | Remote state |
-| GitOps | ArgoCD (optional, `argocd_enabled` — see argocd.tf) | Application deployment |
-| Secrets | External (TBD) | Secret management |
+| GitOps | Argo CD, enabled on the persistent cluster | OpenTofu manages the Helm release. The root Application reconciles the guestbook, CSI driver and storage-class Application manifests. [Consumer release](../infra/argocd.tf) · [GitOps applications](../gitops/apps/) |
+| Recovery keys | Operator custody | The etcd and offsite decryption identities are held outside the cluster and repository. [Recovery key inventory](DISASTER_RECOVERY.md#what-is-and-isnt-backed-up) |
 
 ## Security Model
 
 ### Access Control
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    Access Zones                          │
-├─────────────────────────────────────────────────────────┤
-│                                                          │
-│  BLOCKED (Public Internet)                               │
-│  ├── Port 50000 (Talos API)         ❌ Blocked          │
-│  ├── Port 6443 (Kubernetes API)     ❌ Blocked          │
-│  ├── Port 10250 (Kubelet)           ❌ Blocked          │
-│  └── Port 2379-2380 (etcd)          ❌ Blocked          │
-│                                                          │
-│  ALLOWED (Tailscale Network - 100.64.0.0/10)            │
-│  ├── Port 50000 (Talos API)         ✅ Allowed          │
-│  ├── Port 6443 (Kubernetes API)     ✅ Allowed          │
-│  ├── Port 10250 (Kubelet)           ✅ Allowed          │
-│  └── Port 4244 (Hubble)             ✅ Allowed          │
-│                                                          │
-│  ALLOWED (Pod Network - 10.244.0.0/16)                  │
-│  └── Internal cluster communication  ✅ Allowed          │
-│                                                          │
-│  LOCALHOST ONLY                                          │
-│  └── Port 2379-2380 (etcd)          ✅ Allowed          │
-│                                                          │
-└─────────────────────────────────────────────────────────┘
-```
+The deployed single control plane uses Talos host ingress filtering with a default block action. Its consumer supplies no inter-node CIDRs or extra fabric rules. The table shows the explicit source classes allowed by its signed rules. “Tailnet” covers the configured IPv4 and IPv6 ranges. A rule permits traffic to a port independently of whether a service is listening. [Signed firewall rules](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/talos-core/firewall.tf) · [Consumer inputs](../modules/talos-cluster/main.tf)
+
+| Service | Protocol and port | Allowed source classes |
+| --- | --- | --- |
+| Talos API | TCP 50000 | Loopback, pod, tailnet |
+| Trust service | TCP 50001 | Loopback, tailnet |
+| Kubernetes API | TCP 6443 | Loopback, pod, service, tailnet |
+| Kubelet | TCP 10250 | Loopback, pod, tailnet |
+| etcd client and peer | TCP 2379–2380 | Loopback |
+| Cilium VXLAN | UDP 8472 | Loopback |
+| Cilium health | TCP 4240 | Loopback, pod |
+| Hubble peer | TCP 4244 | Loopback, pod |
+| Hubble relay | TCP 4245 | Loopback, pod, tailnet |
 
 ### Encryption
 
