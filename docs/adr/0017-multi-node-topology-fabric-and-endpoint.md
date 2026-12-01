@@ -17,6 +17,24 @@ The July check established that both providers offer an iPXE path to Talos Image
 
 Try Latitude.sh first because its provider accepts a Factory URL directly and publishes a Talos example. Select hourly billing explicitly because its default is monthly. Cherry Servers expects a base64-encoded iPXE program and supports custom iPXE on a subset of plans. The two hardware trials will determine which adapter to implement first. [Latitude.sh server schema](https://github.com/latitudesh/terraform-provider-latitudesh/blob/v4.8.1/docs/resources/server.md) · [Cherry Servers server schema](https://github.com/cherryservers/terraform-provider-cherryservers/blob/v1.6.1/docs/resources/server.md) · [Adapter contract and trial record](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/343#issuecomment-7296682446)
 
+### Tailscale extension mode clarification, 2026-12-01
+
+For Talos v1.13.5, the packaged Tailscale 1.98.3 extension invokes
+containerboot with `TS_USERSPACE=false`, selecting a host TUN interface.
+The `true` default attributed to the extension in the July text belongs to
+upstream containerboot when that variable is unset. Decision 1 keeps the
+explicit `false` setting so the fabric states its host-network requirement.
+[Factory extension version and digest](https://factory.talos.dev/version/v1.13.5/extensions/official) · [Talos service environment](https://github.com/siderolabs/extensions/blob/78d1a7618c880f2471ae2f32b597da26baa2202b/network/tailscale/tailscale.yaml#L10-L15) · [Containerboot default](https://github.com/tailscale/tailscale/blob/8f2c8d6a14419e95fb9d02d6bf6113893daef5c3/cmd/containerboot/settings.go#L107)
+
+With the packaged daemon and private test peers, ordinary sockets could
+bind the advertised overlay address and exchange TCP in both directions
+in TUN mode. In netstack mode both peers passed direct Tailscale pings
+and exchanged TCP through the daemon, but binding the same addresses in
+host processes returned `EADDRNOTAVAIL`. This matters when etcd selects
+its advertised and listen addresses and kubelet selects its node IP from
+the tailnet CIDR. The three-node performance and cross-provider path
+criteria remain open. [Host socket measurements](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333#issuecomment-7313035497)
+
 ## Date
 2026-07-09
 
