@@ -42,6 +42,28 @@ Run the paired tests from hourly instances at the listed sites during overlappin
 - Record source uplink bytes over the window and compare to provider usage deltas after their metering delay. Capture the number of copies, volume, packet size and workload behind each overhead ratio.
 - Publish one row per direction and run, including failed pairs, price source and measured workload. Remove hourly instances and verify billing stops. A control-plane candidate then needs the real-NAT multi-node etcd benchmark in #333.
 
+### Reduce a directed probe trace
+
+On each hourly source VM, record the UTC start, load, address family and
+fabric mode alongside the site labels. Run one iputils capture per destination
+and direction. Keep the raw trace private because it contains addresses.
+
+```bash
+set -euo pipefail
+umask 077
+ping_status=0
+LC_ALL=C ping -n -4 -i 1 -c 1000 -W 2 "$DESTINATION_IP" > "$PRIVATE_TRACE" || ping_status=$?
+test "$ping_status" -le 1
+python3 scripts/summarize_site_probe.py --source "$SOURCE_SITE" --destination "$DESTINATION_SITE" < "$PRIVATE_TRACE"
+```
+
+Use `-6` for IPv6. The JSON row reports received samples, loss, RTT
+percentiles and p99 jitter in milliseconds. It counts only adjacent probe
+sequence numbers for jitter, including replies delivered out of order.
+A complete run with zero replies produces 100% loss and null percentiles.
+Keep the row for that failed direction. Record direct/relay observations,
+MTU, wire counters and billing evidence in the same worksheet.
+
 ## Monitoring
 
 Collect `node_network_transmit_bytes_total` on each physical public uplink and aggregate counter increases by billing pool. Select the billable interface once (on bonded hosts use the bond or its members). Attribute flows with Hubble or socket metrics. Reconcile against provider usage, filtering free private and same-provider routes where they share a NIC.
