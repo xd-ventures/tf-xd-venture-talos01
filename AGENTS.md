@@ -425,6 +425,14 @@ If `gh run view --log` produces empty output, get the job ID from
 `gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
 lines to the diagnostics needed because plan logs can contain identifiers.
 
+### Talos etcd listener changes
+
+Talos 1.13 applies `.cluster.etcd.extraArgs` to the stored machine config
+without a reboot. Check `talosctl netstat -t -l` for the expected socket.
+The etcd service rejects `talosctl service etcd restart` through the API.
+Activate its new arguments using a normal, coordinated in-place node reboot.
+The single-node API is unavailable until etcd and the API server recover.
+
 ### GitHub Actions authorization and diagnostics
 
 If GitHub rejects a workflow-file push with `without workflow scope`, use
