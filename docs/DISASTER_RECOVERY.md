@@ -351,8 +351,8 @@ Restore is only as good as the backup. Know the boundary before you need it.
 | **Workloads / add-ons** | ⤴️ rebuilt from Git (not backed up as data) | Git (ArgoCD app-of-apps once #319 lands) | GitOps re-sync |
 | **ZFS-LocalPV filesystem data** | On demand, per successful export | Encrypted full stream under B2 `pv/<volume-handle>/` | [PV restore](#pv-backup-and-restore) |
 
-A recreated mirror starts empty. Until a daily exporter and a path (c) drill
-are verified, check each PV's latest export before relying on its recoverability.
+A recreated mirror starts empty. Path (c) has been rehearsed with a disposable claim. Until a daily exporter
+is enabled, check each PV's latest export before relying on its recoverability.
 
 The keys that decrypt the backups live in operator custody (password manager +
 offline media, ADR-0018 decision 4), **never** in state, CI, or this repo:
@@ -635,6 +635,7 @@ them before starting:
 | Date | Scenario | Environment | Result | Time to restore | Gaps found |
 |------|----------|-------------|--------|-----------------|------------|
 | 2026-07-11 | 7 (etcd) — mechanism | local `etcd` container (isolated scratch) | ✅ mechanism + data validated | ~3 min (restore sub-second) | full `bootstrap --recover-from` into a node still pending; needs operator age key + PCI creds — [report](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318#issuecomment-4948945642) |
+| 2026-12-01 | (c) filesystem PV | disposable claim and distinct recovery dataset on the live test pool, locked B2 copy | Source writer synced a sentinel. Exported a 47,704-byte encrypted full stream and restored it from B2. The restored file matched byte for byte. | Export 14 s. | Prefix-scoped B2 keys return HTTP 403 for HEAD on an absent object. Skip the destination probe on UUID object names. A delete-less one-hour key was revoked after readback. The ciphertext remains under seven-day governance lock until 2026-12-08 UTC. The drill used a temporary age key and tested data restoration on the same host. |
 | _pending_ | 7 (etcd) — full | ephemeral OVH PCI VM | — | — | bootstrap-into-node rehearsal and validation of GitOps workloads |
 
 ---
