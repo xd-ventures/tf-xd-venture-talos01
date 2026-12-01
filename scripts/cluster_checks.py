@@ -126,7 +126,7 @@ def _check_prerequisites(ctx: CheckContext, suite: str) -> bool:
 
 def _run_suite(suite: str, ctx: CheckContext, tap: TAPProducer) -> None:
     """Import and run a test suite."""
-    from checks import smoke, config, storage, security
+    from checks import smoke, config, storage, security, etcd
 
     dispatch = {
         "smoke": smoke.run,
@@ -137,6 +137,10 @@ def _run_suite(suite: str, ctx: CheckContext, tap: TAPProducer) -> None:
     fn = dispatch.get(suite)
     if fn:
         fn(ctx, tap)
+        # CI supplies a kubeconfig explicitly for the post-bootstrap daily
+        # run. Local pre-bootstrap smoke only needs the Talos credentials.
+        if suite == "smoke" and os.environ.get("CHECK_KUBECONFIG"):
+            etcd.run(ctx, tap)
 
 
 if __name__ == "__main__":

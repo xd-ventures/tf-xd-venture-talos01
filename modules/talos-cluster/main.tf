@@ -61,6 +61,7 @@ module "core" {
   provisioned_handles = { seed = module.node.provisioned_handle }
   replace_trigger_ids = { seed = module.node.replace_trigger_id }
   api_addresses       = !var.enable_firewall ? { seed = local.cluster_ip } : !var.tailscale_device_lookup && var.tailscale_ip != "" ? { seed = var.tailscale_ip } : {}
+  etcd_extra_args     = { "listen-metrics-urls" = "http://127.0.0.1:2381" }
   client_endpoints    = var.talos_endpoints
   verify_talos_health = !local.tailscale_enabled
   client_nodes        = var.talos_nodes
