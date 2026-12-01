@@ -295,6 +295,11 @@ locals {
   # All inline manifests MUST be in a single config patch to avoid overwrites.
   cluster_config_patch = yamlencode({
     cluster = {
+      # Metrics only. The daily probe reaches loopback through the API
+      # server's host-networked pod, without exporting an etcd client key.
+      etcd = {
+        extraArgs = { "listen-metrics-urls" = "http://127.0.0.1:2381" }
+      }
       # Disable default Flannel CNI (Cilium replaces it).
       # Pod/service subnets are wired to the same variables the firewall
       # rules use (#244) so the two can never disagree. The values match the
