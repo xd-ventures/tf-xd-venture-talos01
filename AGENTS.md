@@ -443,6 +443,12 @@ lines to the diagnostics needed because plan logs can contain identifiers.
 for a cached reference during a try-mode policy rehearsal. See
 [the image verification guide](docs/guides/IMAGE_VERIFICATION.md).
 
+### Checking OVH access before a backup bucket migration
+
+OpenTofu's legacy bucket read and its v2 bucket and lifecycle reads use different OVH API paths. Test both v2 data sources with the identity that runs production plans. For an isolated, OVH-only configuration, copy the OVH provider block and its hashes from the consumer dependency lockfile before running `tofu init -backend=false -lockfile=readonly`. Copying the entire multi-provider lockfile makes OpenTofu reject the changed set of required providers.
+
+A provider diagnostic naming the exact v2 GET distinguishes a denied bucket read from an initialization failure on `/auth/details`. Check the returned bucket ID, observed name and region, and lifecycle rule. Keep production identifiers and raw plan output private. The [verified access results and required IAM actions](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/492#issuecomment-7314244153) cover both supported bucket ID forms.
+
 ### Talos backup verifier updates
 
 An in-place machine configuration apply can leave an existing inline
