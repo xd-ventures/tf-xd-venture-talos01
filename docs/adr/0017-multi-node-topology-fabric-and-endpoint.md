@@ -79,7 +79,74 @@ The support-tier policy (ADR-0016 decision 7) is the enforcement mechanism: exac
 
 ### Benchmark record (#333)
 
-*Placeholder — filled by the flip PR with, per arm (Tailscale-TUN, netstack reference, KubeSpan, private net; same-provider and cross-provider fixtures): WAL-fsync p99, backend-commit p99, peer-RTT p99, leader changes under load, `etcd_server_proposals_failed_total`, DERP-relay assertion result, and the VXLAN arm's iperf3/MTU/fragmentation numbers — plus the verdict and whether the decision-3 fallback activates.*
+#### Single-host controls, 2026-12-01
+
+Each run used a single hosted Linux runner with three Talos v1.13.5 QEMU
+control planes running Kubernetes v1.36.2. The bridge comparison carried the
+normal etcd peer TLS traffic directly over the runner's private bridge. The
+KubeSpan comparison carried the same peer TLS traffic through kernel WireGuard
+between guests, with a discovery service bound to that bridge. Each etcd
+load used 30,000 one-KiB values at a target of 100 puts/s. The profiles below
+report the worst member or peer histogram p99 across each completed window.
+
+| Fabric and delay profile | Clients | Window (s) | WAL fsync p99 (ms) | Backend commit p99 (ms) | Peer RTT p99 (ms) | Criteria verdict |
+|---|---:|---:|---:|---:|---:|---|
+| Bridge, baseline | 32 | 300.36 | 3.965 | 7.479 | 6.336 | Pass |
+| Bridge, metro | 32 | 300.66 | 3.305 | 6.438 | 50.631 | Peer RTT exceeded 50 ms |
+| Bridge, degraded | 32 | 301.75 | 3.521 | 5.276 | 202.524 | Peer RTT exceeded 50 ms |
+| KubeSpan, baseline | 32 | 302.07 | 32.746 | 211.140 | 25.173 | WAL and backend exceeded budgets, failed-proposal counter nonzero |
+
+The bridge profiles each achieved approximately 100 writes/s. All three kept
+the same leader, recorded zero failed proposals and passed the small etcd
+performance check. Metro added 5 ms ±1 ms per sender. Degraded added 20 ms
+±5 ms and 0.1% packet loss per sender. [Three-profile data and teardown](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333#issuecomment-7311836397)
+
+The KubeSpan run achieved 99.539 writes/s. Ten observation rounds matched
+outgoing TCP/2380 packets on the KubeSpan interface to all six advertised
+etcd peer directions, with recent handshakes and advancing WireGuard peer
+counters at both ends. Leadership stayed stable and the small performance
+check passed. One member’s cumulative failed-proposal counter read 11 at the
+end of the window. An earlier four-client run also missed the storage budgets
+and took 414.27 seconds. The table uses the matched 32-client count.
+[32-client KubeSpan run](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46651065796/job/142655073101) · [Four-client run](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46647056440/job/142640971159)
+
+For the KubeSpan pod test, each source Cilium agent's BPF IP cache identified
+the remote VXLAN endpoint. The runner checked that the corresponding
+WireGuard peer owned that address and observed the matching inner IPv4 Pod
+echo on the source's KubeSpan interface. All six sender/receiver pairs had
+current handshakes and advancing transfer counters. The IPv4 underlay MTU
+was 1,500 bytes. KubeSpan's configured 1,420-byte interface and the 50-byte
+VXLAN overhead left 1,370 bytes for the Pod IP packet. Each directed path
+accepted a 1,370-byte DF probe.
+
+One fixture recorded zero host fragmentation/reassembly deltas on every
+member. A repeat measurement found 1,420-byte effective WireGuard endpoint
+routes on two senders whose physical links both reported 1,500 bytes. Both
+used the independently verified destination address. These two paths measured
+807 and 814 Mbit/s, generated over 1.8 million fragments each and recorded
+over 915,000 reassemblies at the destination during each directed test.
+The other four directions measured 1,551–1,605 Mbit/s on 1,500-byte endpoint
+routes, with zero reassemblies at their targets. Counters are host-wide
+snapshots bracketing each test. [Run with zero deltas](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46643290675/job/142627795593) · [Per-direction measurements](https://github.com/xd-ventures/terraform-talos-cluster/issues/60#issuecomment-7312186387)
+
+A separate two-namespace control set the IPv4 transport MTU to 1,420.
+With a 1,420-byte WireGuard interface, 200 full-size inner DF packets per
+direction produced 400 outer fragments. Reducing the WireGuard MTU to 1,340
+and the VXLAN MTU to 1,290 yielded zero fragments and all 200 packets in each
+direction. The cause of the smaller effective Talos endpoint route remains
+open. [Controlled MTU experiment](https://github.com/xd-ventures/terraform-talos-cluster/issues/60#issuecomment-7312019095)
+
+The final 32-client fixture also ran a separate 10-second TCP throughput
+interval in each direction. The receiver measured 499 Mbit/s on path 1→2
+with a 1,420-byte effective endpoint route. The remaining five paths measured
+945–989 Mbit/s with 1,500-byte endpoint routes. The runner destroyed all
+three guests, the discovery service and the registry. [Final pod report and teardown](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46651065796/job/142655073101)
+
+The deployment-shaped Tailscale TUN, Tailscale netstack, KubeSpan and
+provider-private network measurements remain outstanding. Decision 3 requires the
+Tailscale control-plane arm to span providers or regions with real NAT in
+front of a member, sample direct paths throughout the load, and meet every
+budget. The deployment-shaped verdict and potential fallback remain pending.
 
 **Positive:**
 
