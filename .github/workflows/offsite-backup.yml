@@ -172,3 +172,67 @@ jobs:
           rclone lsf "b2:${B2_BUCKET}/config/${DAY}/" | grep -q config-bundle.tar.gz.age \
             || { echo "FAIL: config bundle for ${DAY} missing"; exit 1; }
           echo "offsite backup verified: etcd + config bundle present and fresh"
+
+
+  pv:
+    name: Export filesystem PVs to B2
+    if: github.event_name == 'workflow_dispatch' || vars.GITOPS_ENABLED == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Connect to the cluster
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Install backup clients
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone age
+
+      - name: Export each bound ZFS filesystem claim
+        env:
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
+          OFFSITE_AGE_PUBKEY: ${{ secrets.OFFSITE_AGE_PUBKEY }}
+          B2_BUCKET: ${{ secrets.OFFSITE_B2_BUCKET }}
+          RCLONE_CONFIG_B2_TYPE: s3
+          RCLONE_CONFIG_B2_PROVIDER: Other
+          RCLONE_CONFIG_B2_ACCESS_KEY_ID: ${{ secrets.OFFSITE_B2_KEY_ID }}
+          RCLONE_CONFIG_B2_SECRET_ACCESS_KEY: ${{ secrets.OFFSITE_B2_APP_KEY }}
+          RCLONE_CONFIG_B2_ENDPOINT: ${{ secrets.OFFSITE_B2_ENDPOINT }}
+          RCLONE_CONFIG_B2_FORCE_PATH_STYLE: 'true'
+          CHECK_TAILSCALE_IP: ${{ secrets.CHECK_TAILSCALE_IP }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          export KUBECONFIG="$work/kubeconfig"
+          printf '%s\n' "$KUBECONFIG_CONTENT" > "$KUBECONFIG"
+          context=$(kubectl config current-context)
+          cluster=$(kubectl config view -o json | jq -er --arg ctx "$context" '.contexts[] | select(.name == $ctx) | .context.cluster')
+          # The address is in the apiserver cert SANs. Hosted runners can lack MagicDNS.
+          kubectl config set-cluster "$cluster" --server="https://$CHECK_TAILSCALE_IP:6443" >/dev/null
+          RCLONE_CONFIG_B2_REGION=$(printf '%s' "$RCLONE_CONFIG_B2_ENDPOINT" | sed -nE 's#https://s3\.([^.]+)\.backblazeb2\.com#\1#p')
+          : "${RCLONE_CONFIG_B2_REGION:?invalid B2 S3 endpoint}"
+          export RCLONE_CONFIG_B2_REGION
+          kubectl get pv -o json > "$work/volumes.json" 2>"$work/kube-error"
+          jq -r '.items[] | select(.status.phase == "Bound" and .spec.csi.driver == "zfs.csi.openebs.io" and (.spec.volumeMode // "Filesystem") == "Filesystem") | .metadata.name' \
+            "$work/volumes.json" > "$work/bound"
+          passed=0
+          failed=0
+          while IFS= read -r pv; do
+            if scripts/backup-zfs-pv.sh "$pv" >"$work/export-output" 2>"$work/export-error"; then
+              passed=$((passed + 1))
+            else
+              failed=$((failed + 1))
+            fi
+          done < "$work/bound"
+          echo "Filesystem PV exports: $passed completed, $failed failed"
+          test "$failed" -eq 0
