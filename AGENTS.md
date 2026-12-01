@@ -451,6 +451,13 @@ against the applied state, reconcile that CronJob and run a one-off
 verification after each digest update. See the [backup verifier rollout
 procedure](docs/DISASTER_RECOVERY.md#rolling-out-the-backup-verifier-image).
 
+### ShellCheck hook installation
+
+On a cold runner, building shellcheck-py from its Git tag can fail with
+HTTP 618 (`jwt:expired`) on the executable download. The local pre-commit
+hook installs the pinned PyPI package, whose Linux wheel includes ShellCheck.
+A warning-level shell finding still fails validation.
+
 ### Talos etcd listener changes
 
 Talos 1.13 applies `.cluster.etcd.extraArgs` to the stored machine config

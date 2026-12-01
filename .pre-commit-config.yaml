@@ -39,16 +39,19 @@ repos:
           - --args=--config=__GIT_WORKING_DIR__/.tflint.hcl
           - --args=--minimum-failure-severity=warning
 
-  # Shell script linting
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
-    hooks:
-      - id: shellcheck
-        args: ['-x']
-
   # Template YAML validation + License header compliance
   - repo: local
     hooks:
+      # The published wheel bundles ShellCheck; a Git checkout forces a source
+      # build that downloads the executable again during hook installation.
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: python
+        additional_dependencies: [shellcheck-py==0.10.0.1]
+        types: [shell]
+        require_serial: true
+        args: ['-x']
       - id: license-eye
         name: License header check (SPDX)
         entry: license-eye header check
