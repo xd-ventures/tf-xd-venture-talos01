@@ -429,9 +429,12 @@ talosctl -n "$NODE_IP" bootstrap --recover-from=./db.snapshot
 ### Step 6: Verify
 
 ```bash
-talosctl -n "$NODE_IP" health
-tofu -chdir=infra output -raw kubeconfig > kubeconfig && chmod 600 kubeconfig
-export KUBECONFIG=$PWD/kubeconfig
+# Set RECOVERY_ENDPOINT to the exact Kubernetes API URL selected for recovery.
+: "${RECOVERY_ENDPOINT:?expected Kubernetes API URL of the recovery target}"
+talosctl -n "$NODE_IP" -e "$NODE_IP" health
+export KUBECONFIG="$PWD/recovery.kubeconfig"
+talosctl -n "$NODE_IP" -e "$NODE_IP" kubeconfig --merge=false "$KUBECONFIG"
+test "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = "$RECOVERY_ENDPOINT"
 kubectl get nodes
 kubectl get pods -A          # workloads should be present from the restored state
 ```
@@ -558,10 +561,10 @@ or provider-native VM operation during recovery.
 1. Restore etcd on the new VM using the latest B2 `etcd/` snapshot and its
    `AGE_SECRET_KEY`. Use the decryption and hash verification from Scenario 7,
    then `talosctl -n "$NODE_IP" -e "$NODE_IP" bootstrap --recover-from=db.snapshot`.
-   Generate client access against the replacement with
-   `talosctl -n "$NODE_IP" -e "$NODE_IP" kubeconfig ./recovery.kubeconfig`.
+   Follow Scenario 7 Step 6 to generate a dedicated kubeconfig and check that
+   its selected API URL matches the replacement's `RECOVERY_ENDPOINT`.
 2. Verify the recovered Argo CD root Application. If missing, seed it from
-   `src/gitops/bootstrap/root-app.yaml` using the recovery kubeconfig. Verify
+   `gitops/bootstrap/root-app.yaml` using the recovery kubeconfig. Verify
    child synchronization and health, starting with the stateless guestbook.
 3. Restore each exported PV from B2 using the [PV restore procedure](#pv-backup-and-restore).
 
@@ -652,6 +655,17 @@ them before starting:
   leave decrypted snapshots or keys on disk).
 - Record timing and any gaps found — a drill that finds nothing usually means it
   wasn't exercised hard enough.
+
+For a credential-free rehearsal, run **Disposable Talos restore** from the
+Actions tab. It boots a single Talos QEMU guest with fresh machine secrets and
+Argo CD, encrypts and decrypts a real etcd snapshot with a temporary age key,
+then wipes the guest's EPHEMERAL partition. After Talos bootstraps from the
+snapshot, the workflow checks the original namespace UID and marker value,
+deletes the restored guestbook Deployment, and requires Argo CD to recreate it
+from the pinned Git commit with a new UID and healthy Pods. The runner destroys
+the VM and verifies cleanup. The full quarterly test also requires an archived
+production snapshot, its recovery identity from custody, and the isolated OVH
+scratch environment described above.
 
 **Drill log**
 

@@ -495,3 +495,10 @@ GitHub can cache a redirect past its signed URL expiry (HTTP 618). Retry the
 original release asset URL with a fresh query parameter and verify the same
 digest. A chart render or image scan failure stops publication. A manual run
 on a feature branch produces review artifacts without submitting a snapshot.
+
+### Hosted Talos QEMU fixtures
+
+Keep the QEMU state directory and cluster name short. Talos builds a Unix
+socket at `<state>/<cluster>/<hostname>.sock`; Linux allows 107 pathname bytes.
+A longer path can leave the guest unreachable during initial configuration.
+The restore fixture uses `$RUNNER_TEMP/dr` and the cluster name `dr`.
