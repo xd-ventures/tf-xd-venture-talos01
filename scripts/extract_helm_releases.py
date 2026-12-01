@@ -75,12 +75,14 @@ def extract_helm_releases(tf_dir: str = ".") -> tuple[list[dict], list[dict]]:
     return releases, skipped
 
 
-def extract_inline_images(tf_dir: str = ".") -> list[dict]:
+def extract_inline_images(tf_dir: str = ".", *, rendered_modules=()) -> list[dict]:
     """Resolve image fields through the templatefile input map at each call site."""
     images = {}
     for filename in sorted(glob.glob(f"{tf_dir}/**/templates/*.tftpl", recursive=True)):
         template = Path(filename)
         module = template.parent.parent
+        if module.relative_to(Path(tf_dir)).as_posix() in rendered_modules:
+            continue
         fields = re.findall(r"^\s*image:\s*(\S+)", template.read_text(), re.MULTILINE)
         if not fields:
             continue
@@ -161,10 +163,13 @@ if __name__ == "__main__":
 
     helm_releases, skipped_helm_releases = extract_helm_releases(tf_dir)
 
+    from inline_inventory import rendered_inline_images
+
+    rendered, modules = rendered_inline_images(tf_dir)
     result = {
         "helm_releases": helm_releases,
         "skipped_helm_releases": skipped_helm_releases,
-        "inline_images": extract_inline_images(tf_dir),
+        "inline_images": rendered + extract_inline_images(tf_dir, rendered_modules=modules),
     }
 
     # Skipped releases mean the SBOM under-reports — make it loud, but on

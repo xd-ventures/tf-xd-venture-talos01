@@ -500,9 +500,17 @@ expired release-download redirect (HTTP 618), inspect the failing step and
 retry the failed job with `gh run rerun RUN_ID --failed`. Preserve scan
 failures from actual findings for remediation.
 
-The container SBOM job resolves image aliases at each local `templatefile`
-call and scans the image defaults from its owning module. To inspect the
-inputs locally, run `python3 scripts/extract_helm_releases.py .`. For pinned
+The container SBOM job runs backend-disabled, mocked OpenTofu plans for the
+persistent and VM roots. The persistent fixture enables the backup and ZFS
+Jobs with synthetic inputs and passes a separate test image through both
+module boundaries. The inventory records each rendered workload image, root,
+and module source, including the resolved commit of the external Git module.
+It uses checked-in image defaults and public module sources. Operator tfvars,
+backend state and credentials stay outside the temporary rendering directory.
+Inspect the inputs with OpenTofu and PyYAML installed by running
+`python3 scripts/extract_helm_releases.py .` from the repository root.
+Templates outside the rendered module graphs retain local call-site discovery.
+For pinned
 Helm charts, verify the archive against the configured repository index.
 GitHub can cache a redirect past its signed URL expiry (HTTP 618). Retry the
 original release asset URL with a fresh query parameter and verify the same
