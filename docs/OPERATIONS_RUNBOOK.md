@@ -341,3 +341,19 @@ talosctl upgrade --image $(tofu output -raw talos_installer_image) \
 - [OVH BYOI Guide](guides/OVH_BYOI_GUIDE.md) — installation specifics
 - [ADR-0013: Upgrade Lifecycle](adr/0013-upgrade-lifecycle-architecture.md) — upgrade architecture
 - [ADR-0012: Single-Node Upgrades](adr/0012-single-node-destructive-upgrades.md) — upgrade strategy rationale
+
+## Recover a Cilium version mismatch
+
+Run the config suite after changes to the Cilium chart pin. It compares the desired version in Talos's rendered `99-cilium-install` manifest with the version reported by each running agent. A clean OpenTofu plan verifies the machine config. The daemon query verifies the running network.
+
+If the live release lags by multiple minors, stage the upgrade **before rebooting the node**. A reboot can rerun the bootstrap Job with the final pin. Use the existing cluster kubeconfig over the tailnet for these Helm operations.
+
+1. Record the current revision with `helm history cilium -n kube-system` and save `helm get values cilium -n kube-system -o yaml` to an operator-private file. Check for Cilium policies, Gateway API resources and features affected by each minor's upgrade notes.
+2. Select the latest patch of the installed minor and each intermediate minor, followed by the configured target. Preserve the existing IPAM, VXLAN, kube-proxy replacement, KubePrism endpoint, cgroup and Talos capability settings. Compare them to the inline installer and remove retired settings. Use `upgradeCompatibility` for the initially installed minor per the upstream guide.
+3. For each chart version, install the upstream preflight release with agent and operator disabled, preflight enabled and the existing kube-proxy-free API endpoint. Wait for the preflight DaemonSet and Deployment, then uninstall the preflight release.
+4. Upgrade the existing release with the reviewed values file. Use chart defaults for newly introduced values, e.g. `helm upgrade cilium cilium/cilium -n kube-system --version "$version" --reset-values -f reviewed-values.yaml --atomic --timeout 7m` (Helm 3). If a step fails, inspect the preflight pods and Helm history before retrying.
+5. Verify the agent and operator rollouts, `cilium-dbg status --brief` and `cilium-dbg version` inside the agent, CoreDNS readiness and DNS from a newly created pod. Advance only after these checks pass. At the final version run the full cluster checks.
+
+[Upstream Cilium upgrade procedure](https://docs.cilium.io/en/stable/operations/upgrade/) · [Recovery issue and evidence](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/470)
+
+On December 1, 2026 the single-node cluster advanced from 1.17.0 through 1.17.18, 1.18.17, 1.19.11 and 1.20.5. Each chart passed preflight, agent and operator rollout, and a DNS lookup from a new pod. The final agent reported the version in the Talos manifest.
