@@ -231,3 +231,5 @@ for any Jobs that use `nsenter` or `hostPID`.
 - [ADR Index](adr/README.md) - Architecture decisions
 - [Testing Strategy](TESTING_STRATEGY.md) - Validation approach
 - [OVH BYOI Guide](guides/OVH_BYOI_GUIDE.md) - Installation specifics
+
+The implementation order, parallel work and release evidence for the module transition are recorded in the [module rollout guide](guides/MODULE_ROLLOUT.md).
