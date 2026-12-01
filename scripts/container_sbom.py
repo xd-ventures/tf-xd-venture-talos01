@@ -43,16 +43,21 @@ def chart_images(release, chart_path):
 
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     base = release["repository"].rstrip("/") + "/"
-    index = yaml.load(download(urljoin(base, "index.yaml")), Loader=loader)
     chart, version = release["chart"], release["version"]
-    entry = next((e for e in index["entries"][chart] if str(e["version"]) == version), None)
-    if entry is None:
-        raise ValueError(f"{chart} {version} missing from configured repository")
-    archive = download(urljoin(base, entry["urls"][0]))
-    if hashlib.sha256(archive).hexdigest() != entry["digest"]:
-        raise ValueError(f"{chart} {version} archive differs from repository index digest")
-    chart_path.write_bytes(archive)
-    rendered = subprocess.check_output(["helm", "template", release["name"], str(chart_path)], text=True)
+    if urlsplit(base).scheme == "oci":
+        # Helm verifies the OCI manifest and chart layer digests while fetching the exact version.
+        chart_args = [base + chart, "--version", version]
+    else:
+        index = yaml.load(download(urljoin(base, "index.yaml")), Loader=loader)
+        entry = next((e for e in index["entries"][chart] if str(e["version"]) == version), None)
+        if entry is None:
+            raise ValueError(f"{chart} {version} missing from configured repository")
+        archive = download(urljoin(base, entry["urls"][0]))
+        if hashlib.sha256(archive).hexdigest() != entry["digest"]:
+            raise ValueError(f"{chart} {version} archive differs from repository index digest")
+        chart_path.write_bytes(archive)
+        chart_args = [str(chart_path)]
+    rendered = subprocess.check_output(["helm", "template", release["name"], *chart_args], text=True)
     # Inspect Pod specs including hooks. Embedded ConfigMap scripts can contain
     # arbitrary strings that look like image declarations.
     images = set()

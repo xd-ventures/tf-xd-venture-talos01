@@ -58,7 +58,7 @@ resource "helm_release" "argocd" {
   count = var.argocd_enabled ? 1 : 0
 
   name             = "argocd"
-  repository       = "https://argoproj.github.io/argo-helm"
+  repository       = "oci://ghcr.io/argoproj/argo-helm"
   chart            = "argo-cd"
   version          = var.argocd_chart_version
   namespace        = "argocd"
