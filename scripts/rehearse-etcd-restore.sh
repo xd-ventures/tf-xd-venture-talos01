@@ -40,7 +40,7 @@ PATCH
         # The destructive step is limited to the single guest created here.
         kubectl get nodes -o json | jq -e --arg ip "$node" '
           .items | length == 1 and (.[0].status.addresses | any(.type == "InternalIP" and .address == $ip))' >/dev/null
-        helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
+        helm install argocd oci://ghcr.io/argoproj/argo-helm/argo-cd \
             --version 10.20.0 --namespace argocd --create-namespace --wait --timeout 7m \
             --set dex.enabled=false --set notifications.enabled=false --set applicationSet.enabled=false
         kubectl patch --local -f gitops/apps/guestbook.yaml --type=merge \

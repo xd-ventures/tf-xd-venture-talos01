@@ -33,6 +33,18 @@ class ImageInventory(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unresolved"):
                 extract_inline_images(work)
 
+    @patch("container_sbom.download")
+    @patch("container_sbom.subprocess.check_output")
+    def test_oci_chart_uses_the_configured_registry_and_exact_version(self, render, download):
+        release = {"name": "fixture", "chart": "some-chart", "version": "1.2.3", "repository": "oci://registry.example/repo/"}
+        render.return_value = "spec: {containers: [{image: example/app:1}]}"
+        with tempfile.TemporaryDirectory() as work:
+            images = container_sbom.chart_images(release, Path(work) / "chart.tgz")
+        self.assertEqual(images, ["example/app:1"])
+        render.assert_called_once_with(["helm", "template", "fixture", "oci://registry.example/repo/some-chart",
+                                        "--version", "1.2.3"], text=True)
+        download.assert_not_called()
+
     def test_init_and_regular_images(self):
         pod = {"spec": {"initContainers": [{"image": "init:1"}], "containers": [{"image": "app:2"}]}}
         self.assertCountEqual(container_sbom.pod_images([pod, {"data": {"script": "image: ignored"}}]),

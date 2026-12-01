@@ -506,7 +506,12 @@ inputs locally, run `python3 scripts/extract_helm_releases.py .`. For pinned
 Helm charts, verify the archive against the configured repository index.
 GitHub can cache a redirect past its signed URL expiry (HTTP 618). Retry the
 original release asset URL with a fresh query parameter and verify the same
-digest. A chart render or image scan failure stops publication. A manual run
+digest. The Helm provider also downloads the chart while planning an existing
+release. For Argo CD, use the upstream GHCR OCI chart to avoid expired GitHub
+release redirects during plan and drift. Compare the OCI chart archive with
+the HTTP index digest at the same version when changing source. The SBOM
+renderer passes the exact OCI version to Helm. A chart render or image scan
+failure stops publication. A manual run
 on a feature branch produces review artifacts without submitting a snapshot.
 
 ### Hosted Talos QEMU fixtures
