@@ -19,8 +19,8 @@ working old credentials are never revoked before the new ones are proven):
   3. Verify it against the state bucket: read, conditional-write lock, delete.
   4. Push AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY to the GitHub environment.
   5. Revoke the previously existing credentials (rotation) unless --keep-old.
-     On any failure after step 2, the just-created key is rolled back and the
-     old credentials are left intact.
+     Once GitHub publication starts, preserve the new pair on an ambiguous
+     write. Republish that same pair with --resume; resume keeps all keys.
 
 Requirements:
   - OVH credentials with /cloud access (a root/cloud-capable key). A key in
@@ -32,10 +32,11 @@ Requirements:
 Usage:
   scripts/rotate-s3-credentials.py                 # auto-detect everything
   scripts/rotate-s3-credentials.py --dry-run       # show the plan, change nothing
+  scripts/rotate-s3-credentials.py --resume ABCD   # republish an existing pair by ID suffix
   scripts/rotate-s3-credentials.py --keep-old      # add a key without revoking
   scripts/rotate-s3-credentials.py --revoke-first  # at the OVH per-user cred limit
 
-Exit codes: 0 success; 1 error (nothing pushed / old credentials preserved).
+Exit codes: 0 success; 1 error; 130 interrupted.
 """
 
 import argparse
@@ -241,8 +242,7 @@ def gh_set_secret(name: str, value: str, environment: str, repo: str) -> None:
         input=value, text=True, capture_output=True,
     )
     if r.returncode != 0:
-        # gh does not echo the secret value; stderr is safe to surface.
-        raise RuntimeError(f"gh secret set {name} failed: {r.stderr.strip()}")
+        raise RuntimeError(f"gh secret set {name} failed (exit {r.returncode})")
 
 
 def gh_confirm_secrets(names: list[str], environment: str, repo: str) -> None:
@@ -276,7 +276,11 @@ def main() -> int:
     ap.add_argument("--endpoint", help="Override S3 endpoint URL")
     ap.add_argument("--keep-old", action="store_true",
                     help="Add the new credential without revoking existing ones")
-    ap.add_argument("--revoke-first", action="store_true",
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--resume", metavar="ACCESS_SUFFIX",
+                      help="Republish one existing credential by its unique ID or last four "
+                           "characters. Keeps all OVH credentials.")
+    mode.add_argument("--revoke-first", action="store_true",
                     help="Revoke existing credentials BEFORE creating the new one "
                          "(use only when at the OVH per-user credential limit)")
     ap.add_argument("--skip-verify", action="store_true",
@@ -307,6 +311,12 @@ def main() -> int:
 
     repo = args.repo or gh_detect_repo()
     old_keys = list_access_keys(client, sn, uid)
+    if args.resume is not None:
+        matches = [key for key in old_keys if key == args.resume or key[-4:] == args.resume]
+        if len(matches) != 1:
+            eprint("ERROR: --resume must match exactly one access-key ID or four-character suffix.")
+            return 1
+        new_access = matches[0]
 
     print("Plan:")
     print(f"  OVH project:   {sn}")
@@ -316,7 +326,10 @@ def main() -> int:
     print(f"  Existing keys: {len(old_keys)}"
           + (f" ({', '.join(mask(k) for k in old_keys)})" if old_keys else ""))
     print(f"  Verify bucket: {bucket if not args.skip_verify else '(skipped)'}")
-    print(f"  Old keys:      {'kept' if args.keep_old else 'revoked after success'}")
+    if args.resume:
+        print(f"  Resume key:    {mask(new_access)} (all existing keys kept)")
+    else:
+        print(f"  Old keys:      {'kept' if args.keep_old else 'revoked after success'}")
     if args.dry_run:
         print("\nDry run — no changes made.")
         return 0
@@ -326,37 +339,56 @@ def main() -> int:
         revoke_credentials(client, sn, uid, old_keys)
         old_keys = []
 
-    print("Creating new S3 credentials...")
-    new_access, new_secret = create_credentials(client, sn, uid)
+    if args.resume:
+        path = f"/cloud/project/{sn}/user/{uid}/s3Credentials/{new_access}/secret"
+        try:
+            new_secret = ovh_call(client.post, path)["secret"]
+        except ovh.exceptions.APIError:
+            eprint("ERROR: OVH could not read the selected credential. Check the user and API scope.")
+            return 1
+    else:
+        print("Creating new S3 credentials...")
+        new_access, new_secret = create_credentials(client, sn, uid)
 
     try:
         if not args.skip_verify:
-            print("Verifying new credentials (read + conditional-write lock)...")
+            print("Verifying credentials (read + conditional-write lock)...")
             verify_credentials(new_access, new_secret, bucket, region, endpoint)
-        print(f"Pushing {ACCESS_SECRET_NAME} and {SECRET_SECRET_NAME} to GitHub...")
+    except Exception as error:
+        eprint(f"ERROR: verification failed: {scrub(str(error), new_secret, new_access)}")
+        if not args.resume and not args.revoke_first:
+            try:
+                revoke_credentials(client, sn, uid, [new_access])
+            except ovh.exceptions.APIError:
+                eprint(f"WARNING: rollback failed. Retire the unused access key {mask(new_access)}.")
+        else:
+            eprint(f"Existing credential {mask(new_access)} kept. Check bucket access before resuming.")
+        return 1
+
+    try:
+        print("Publishing the S3 pair to the GitHub environment...")
         gh_set_secret(ACCESS_SECRET_NAME, new_access, args.environment, repo)
         gh_set_secret(SECRET_SECRET_NAME, new_secret, args.environment, repo)
         gh_confirm_secrets([ACCESS_SECRET_NAME, SECRET_SECRET_NAME], args.environment, repo)
-    except Exception as e:  # noqa: BLE001 — roll back the unproven key on any failure
-        eprint(f"ERROR: {e}")
-        eprint("Rolling back the newly created credential; old credentials are untouched.")
-        try:
-            revoke_credentials(client, sn, uid, [new_access])
-        except Exception as re:  # noqa: BLE001
-            eprint(f"WARNING: rollback failed — delete access {mask(new_access)} manually: {re}")
-        return 1
+    except (Exception, KeyboardInterrupt) as error:
+        # Either write may already have reached GitHub. Keep this exact pair
+        # usable even when the response was lost or confirmation failed.
+        eprint(f"ERROR: GitHub publication incomplete: {scrub(str(error), new_secret, new_access)}")
+        eprint(f"Keep the current OVH keys. Rerun with the same target and --resume {new_access[-4:]} "
+               "to republish both entries before running GitOps.")
+        return 130 if isinstance(error, KeyboardInterrupt) else 1
     finally:
-        del new_secret  # drop the secret reference as soon as possible
+        del new_secret
 
     revoked = 0
-    if not args.keep_old and old_keys:
+    if not args.keep_old and not args.resume and old_keys:
         print(f"Revoking {len(old_keys)} old credential(s)...")
         revoke_credentials(client, sn, uid, old_keys)
         revoked = len(old_keys)
 
     print("\n✅ Rotation complete")
     print(f"   OVH user:       {uid} ({args.description})")
-    print(f"   New access key: {mask(new_access)}  (secret pushed, never displayed)")
+    print(f"   Published access key: {mask(new_access)}  (secret pushed, never displayed)")
     print(f"   GitHub secrets: {ACCESS_SECRET_NAME}, {SECRET_SECRET_NAME} "
           f"→ {repo} (env: {args.environment})")
     print(f"   Old credentials: {revoked} revoked"

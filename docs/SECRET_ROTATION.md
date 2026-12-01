@@ -228,10 +228,21 @@ scripts/rotate-s3-credentials.py --dry-run   # preview, change nothing
 scripts/rotate-s3-credentials.py             # rotate + push + revoke old
 ```
 
-Create → verify → push → revoke: a broken credential is never pushed, and the
-old one is never revoked until the new one is proven. See the script's
-`--help` for `--keep-old`, `--revoke-first` (OVH allows 2 credentials per
-user), and `--project` / `--user-id` overrides.
+Pause state-consuming jobs during rotation: GitHub updates the access ID and
+secret in two independent writes. If a write or its confirmation fails, keep
+the current OVH credentials and rerun with the original project, user, repo,
+environment and backend settings plus `--resume <last-four>`. The helper
+prints the four-character suffix to use. When suffixes collide, select the
+full access ID from the OVH console. Resume retrieves that user's existing
+pair into memory, verifies bucket access and republishes both entries without
+allocating or revoking a key. The OVH credential used by the operator needs
+the user-scoped `POST .../s3Credentials/{access}/secret` permission.
+
+Confirm a state-reading job succeeds in the target environment before retiring
+the previous pair. `--keep-old` also preserves existing keys during a normal
+rotation. `--revoke-first` frees a slot at the OVH credential limit by revoking
+the existing keys before creation. Schedule that mode as a maintenance window.
+[OVH Object Storage credentials](https://docs.ovhcloud.com/en/guides/storage-and-backup/object-storage/s3-getting-started-with-object-storage)
 
 ---
 
