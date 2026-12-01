@@ -314,10 +314,17 @@ variable "argocd_disable_admin" {
   default     = false
 }
 
+# Compatibility with existing deployment tfvars while guestbook moves to Git.
+# tflint-ignore: terraform_unused_declarations
 variable "argocd_deploy_guestbook" {
-  description = "Deploy the ArgoCD guestbook example application to demonstrate GitOps workflow"
+  description = "Deprecated. The GitOps root reconciles the guestbook. Remove this setting from tfvars."
   type        = bool
   default     = false
+
+  validation {
+    condition     = var.argocd_deploy_guestbook == false
+    error_message = "Remove argocd_deploy_guestbook from tfvars and manage the Application through gitops/apps/guestbook.yaml."
+  }
 }
 
 # Shodan Network Monitoring Variables

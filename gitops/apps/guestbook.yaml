@@ -5,10 +5,6 @@
 # GitOps loop end to end (pull from Git → sync → self-heal). An upstream
 # example, deliberately stateless; retire it once real add-ons (e.g. the
 # storage layer, #320) populate this directory.
-#
-# NOTE: this replaces the argocd_deploy_guestbook Terraform path — the argocd
-# TF provider's ephemeral port-forward is broken in this environment, and apps
-# belong in Git, not in provider state, anyway.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

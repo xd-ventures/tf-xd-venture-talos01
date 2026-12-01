@@ -263,6 +263,10 @@ Use the `gh` CLI for all GitHub operations. This is the preferred method for cre
 
 For issue bodies and comments on older GitHub CLI installations, use `gh issue view NUMBER --json body,comments`. This avoids the retired Projects Classic field queried by the default renderer. Use the built-in `gh --jq` filter or Python to process JSON when standalone `jq` is unavailable.
 
+On older GitHub CLI releases, `gh pr edit` may fail while querying retired
+classic project cards. Update the description with the REST endpoint via
+`gh api -X PATCH repos/{owner}/{repo}/pulls/<number> -F body=@body.md`.
+
 ### Issue Management
 
 ```bash
