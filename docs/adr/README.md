@@ -12,9 +12,9 @@ This directory contains Architecture Decision Records (ADRs) documenting key tec
 | [0004](0004-storage-strategy.md) | Storage Strategy | Accepted | ZFS mirror for data, single disk for system |
 | [0005](0005-remote-access.md) | Remote Access | Accepted | Tailscale for admin, Cloudflare Tunnel for public |
 | [0006](0006-remote-state-backend.md) | Remote State Backend | Accepted | OVH Object Storage (S3-compatible) |
-| [0007](0007-health-check-strategy.md) | Health Check Strategy | Accepted | Skip Terraform health check with Tailscale |
-| [0008](0008-tailscale-authentication-strategy.md) | Tailscale Authentication | Accepted | OAuth client with `auth_keys` scope |
-| [0009](0009-tailscale-ip-resolution-strategy.md) | Tailscale IP Resolution | Accepted | Dynamic lookup via `tailscale_device` data source |
+| [0007](0007-health-check-strategy.md) | Health Check Strategy | Accepted | Single-node checks run separately. The module resolves addresses for multi-node health checks. |
+| [0008](0008-tailscale-authentication-strategy.md) | Tailscale Authentication | Accepted | OAuth client with node-scoped single-use keys in the extracted core |
+| [0009](0009-tailscale-ip-resolution-strategy.md) | Tailscale IP Resolution | Accepted | Dynamic per-node lookup after adapter provisioning |
 | [0010](0010-terraform-state-migration-to-ovh-object-storage.md) | State Migration to OVH | Accepted | OVH Object Storage with versioning enabled |
 | [0011](0011-ovh-config-drive-format.md) | OVH Config Drive Format | Accepted | Use `platform=openstack` for OVH config drive |
 | [0012](0012-single-node-destructive-upgrades.md) | Single-Node Deployment | Accepted (upgrade path superseded by ADR-0013) | Single node with reinstall-based upgrades |

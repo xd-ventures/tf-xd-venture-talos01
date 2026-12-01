@@ -344,23 +344,15 @@ Restore is only as good as the backup. Know the boundary before you need it.
 
 | Asset | Backed up? | Where | Restore path |
 |-------|-----------|-------|--------------|
-| **etcd** (cluster state: workloads, secrets, RBAC, CRDs) | ✅ every 6 h | Primary: OVH bucket, `<cluster_name>/` prefix (zstd + age). Offsite: B2 `etcd/` (daily copy) | Scenario 7 |
+| **etcd** (cluster state: workloads, secrets, RBAC, CRDs) | ✅ every 6 h | Primary: OVH bucket, `<cluster_name>/` prefix (age, raw or zstd payload). Offsite: B2 `etcd/` (daily copy) | Scenario 7 |
 | **Talos machine secrets** (PKI, etcd/k8s CA) | ✅ (inside OpenTofu state) | OpenTofu state → offsite config bundle `config/<date>/config-bundle.tar.gz.age` | Scenario 8 |
 | **OpenTofu state, `terraform.tfvars`, `backend.tfvars`** | ✅ daily | Offsite config bundle | Scenario 8 |
 | **Repo / machine config source** | ✅ daily (git bundle) | Offsite config bundle (`repo.bundle`) | Scenario 8 |
 | **Workloads / add-ons** | ⤴️ rebuilt from Git (not backed up as data) | Git (ArgoCD app-of-apps once #319 lands) | GitOps re-sync |
-| **PV / ZFS dataset *contents*** | ❌ **NOT YET** | — | **Gap — see below** |
+| **ZFS-LocalPV filesystem data** | On demand, per successful export | Encrypted full stream under B2 `pv/<volume-handle>/` | [PV restore](#pv-backup-and-restore) |
 
-> **⚠️ Known gap — persistent-volume data is not backed up.** The ZFS mirror
-> pool (`tank`) is *recreated* on recovery (empty) by the `zfs-pool-setup` Job,
-> but nothing today snapshots or ships its **contents**. The backup *approach*
-> (ZFS `zfs send` streams vs a PV/application-level tool such as Velero, vs a
-> storage-native backup target) is an **open decision**, deliberately coupled to
-> the distributed-storage architecture — tracked in **#361**. Until it ships,
-> treat any data that only lives on a PV as **non-durable**: anything you cannot
-> afford to lose must be reconstructable from Git or an external source. The
-> etcd + config-bundle backups fully cover *cluster state and identity*; they do
-> not cover *application data at rest*.
+A recreated mirror starts empty. Until a daily exporter and a path (c) drill
+are verified, check each PV's latest export before relying on its recoverability.
 
 The keys that decrypt the backups live in operator custody (password manager +
 offline media, ADR-0018 decision 4), **never** in state, CI, or this repo:
@@ -389,8 +381,12 @@ is the single most important recovery path; it is the first drilled procedure
 ### Step 1: Fetch keys and the node endpoint
 
 ```bash
-# age identity for etcd snapshots — from custody, kept in the shell only.
-export AGE_SECRET_KEY='AGE-SECRET-KEY-1...'
+# Run in a private, memory-backed or encrypted session workspace.
+set -euo pipefail
+umask 077
+# Read the private identity without echo or shell history.
+read -rs -p "etcd snapshot age identity: " AGE_SECRET_KEY
+printf '\n'
 
 # Node API endpoint + talosconfig (identifiers are not committed — read them
 # from outputs, never hardcode them in a public doc). talosctl reaches the node
@@ -399,6 +395,10 @@ export TALOSCONFIG=$PWD/talosconfig
 tofu -chdir=infra output -raw talosconfig > "$TALOSCONFIG"
 NODE_IP=$(tofu -chdir=infra output -raw tailscale_device_ip)
 ```
+
+For a rehearsal, use the isolated scratch control-plane endpoint and its
+talosconfig for steps 4–6. Never use the production node or auth keys for a
+drill. Keep scratch nodes off the production tailnet.
 
 ### Step 2: Download the latest snapshot
 
@@ -419,21 +419,36 @@ BUCKET='<talos_backup_s3_bucket, from terraform.tfvars>'        # not an output 
 # Newest object under the cluster prefix (<cluster_name>/, from terraform.tfvars):
 LATEST=$(aws --endpoint-url "$OVH_S3" s3api list-objects-v2 --bucket "$BUCKET" \
   --prefix '<cluster_name>/' \
-  --query 'sort_by(Contents,&LastModified)[-1].Key' --output text)
-aws --endpoint-url "$OVH_S3" s3 cp "s3://$BUCKET/$LATEST" snapshot.zst.age
+  --query 'sort_by(Contents,&LastModified)[-1].Key' --output json | jq -er '.')
+aws --endpoint-url "$OVH_S3" s3 cp "s3://$BUCKET/$LATEST" snapshot.age
 ```
 
 If OVH itself is gone, pull from the offsite B2 copy instead (`etcd/` prefix,
 using the B2 read credentials from custody) — this is the Scenario 8 entry point.
 
-### Step 3: Decrypt and decompress to a raw etcd snapshot
+### Step 3: Decrypt and verify before resetting a node
+
+The pinned backup image can write raw etcd snapshots even with compression
+enabled (#368). Check the decrypted payload's zstd magic. Verify its embedded
+snapshot hash by restoring it with a compatible etcdutl into a new temporary
+directory before touching a node. Use an empty, private recovery directory.
 
 ```bash
-# age identity stays in memory (process substitution), never on disk.
-age -d -i <(printf '%s\n' "$AGE_SECRET_KEY") -o snapshot.zst snapshot.zst.age
-zstd -d snapshot.zst -o db.snapshot
-# db.snapshot is now the raw etcd snapshot (carries its integrity hash).
+set -euo pipefail
+umask 077
+age -d -i <(printf '%s\n' "$AGE_SECRET_KEY") -o snapshot.payload snapshot.age
+magic=$(od -An -tx1 -N4 snapshot.payload | tr -d '[:space:]')
+if [[ "$magic" == 28b52ffd ]]; then
+    zstd -d snapshot.payload -o db.snapshot
+else
+    mv snapshot.payload db.snapshot
+fi
+etcdutl snapshot restore db.snapshot --data-dir=etcd-restore-check
 ```
+
+A decryption, decompression or etcdutl error stops recovery. Retain the source
+backup and try another version. The verification directory contains live
+cluster secrets and belongs in the same protected scratch space as the snapshot.
 
 ### Step 4: Wipe etcd on the node (only if recovering in place)
 
@@ -525,10 +540,63 @@ recovered state, so the new node is cryptographically the **same** cluster.
    from B2 `etcd/` (decrypt with the etcd `AGE_SECRET_KEY`).
 2. Re-establish GitOps (ArgoCD app-of-apps, once #319 lands) so workloads
    re-render from Git.
-3. **PV/ZFS data does not come back** — the pool is recreated empty (see the
-   [known gap](#what-is-and-isnt-backed-up)).
+3. Restore each exported PV from B2 using the [PV restore procedure](#pv-backup-and-restore).
 
 ---
+
+## PV backup and restore
+
+For the single-node ZFS StorageClass, take a full ZFS stream per filesystem PV
+using the current offsite age public key and delete-less, bucket-scoped B2
+writer. Verify Object Lock and default retention on the destination bucket
+with its administrator before first use. Follow the existing `[b2]` S3
+remote configuration in the offsite backup workflow. Keep the private age
+identity in the two custody locations. For transactional workloads, quiesce
+writers or use the application's backup hook before the snapshot.
+
+```bash
+# From an authorized Linux operator/backup host with kubectl, Python, age
+# and rclone. TMPDIR needs enough free space for the encrypted full stream.
+# The PV name is visible in kubectl get pvc -A, column VOLUME.
+export B2_BUCKET OFFSITE_AGE_PUBKEY
+scripts/backup-zfs-pv.sh "$PV"
+```
+
+Record the returned object key alongside the claim namespace, name and
+snapshot time in the operator's recovery inventory. If the process is killed
+before cleanup, inspect `zfs list -t snapshot` for the exact snapshot name
+and remove only the abandoned `@offsite-<time>-<uuid>` snapshot.
+
+### Path (c) rehearsal
+
+1. On a disposable claim, write and sync a known file. Record its sha256 and
+   the source claim/PV mapping. Export the PV with the command above.
+2. On the isolated recovery ZFS host, select a new dataset under a scratch
+   pool. Use a matching OpenZFS version or later with compatible features.
+   Supply the offsite age identity from custody via a private memory-backed
+   file. The stream can contain the full application's private data.
+3. Restore the selected full stream, keeping plaintext off the operator disk:
+
+```bash
+set -euo pipefail
+: "${OBJECT_KEY:?Use the recorded pv/...zfs.age object key}"
+: "${SCRATCH_DATASET:?Use a new child in the isolated recovery pool}"
+: "${SCRATCH_MOUNT:?Use an empty mount directory on that host}"
+: "${AGE_IDENTITY_FILE:?Use a private memory-backed identity file}"
+rclone cat "b2:$B2_BUCKET/$OBJECT_KEY" \
+  | age -d -i "$AGE_IDENTITY_FILE" \
+  | zfs receive -u -o canmount=noauto -o "mountpoint=$SCRATCH_MOUNT" "$SCRATCH_DATASET"
+zfs mount "$SCRATCH_DATASET"
+sha256sum "$SCRATCH_MOUNT/drill-sentinel"
+```
+
+4. Compare the digest with the recorded value. For application recovery, use
+   a replacement ZFS PVC and copy the recovered filesystem into that offline
+   PVC preserving modes, ownership and extended attributes. Verify the app's
+   own integrity check before restarting writers. Restoring an etcd PV object
+   alone does not populate its replacement dataset.
+5. Record export duration, bytes, restore time and integrity result in #361.
+   Release the scratch resources under the isolated drill teardown procedure.
 
 ## Restore Drills
 
@@ -536,7 +604,8 @@ recovered state, so the new node is cryptographically the **same** cluster.
 > into a recovery capability (ADR-0018 decision 5).
 
 **Cadence**
-- **Quarterly** — Scenario 7 (etcd restore) into an isolated scratch cluster.
+- **Quarterly** — rotate through single-node etcd, three-member recovery, PV
+  data, and full-loss paths on isolated scratch infrastructure.
 - **At least annually** — Scenario 8 (full-loss recovery from the off-provider
   copy alone).
 
@@ -566,7 +635,7 @@ them before starting:
 | Date | Scenario | Environment | Result | Time to restore | Gaps found |
 |------|----------|-------------|--------|-----------------|------------|
 | 2026-07-11 | 7 (etcd) — mechanism | local `etcd` container (isolated scratch) | ✅ mechanism + data validated | ~3 min (restore sub-second) | full `bootstrap --recover-from` into a node still pending; needs operator age key + PCI creds — [report](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318#issuecomment-4948945642) |
-| _pending_ | 7 (etcd) — full | ephemeral OVH PCI VM | — | — | bootstrap-into-node rehearsal; best after #319 (render-from-Git) |
+| _pending_ | 7 (etcd) — full | ephemeral OVH PCI VM | — | — | bootstrap-into-node rehearsal and validation of GitOps workloads |
 
 ---
 

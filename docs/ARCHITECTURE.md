@@ -1,6 +1,8 @@
 # Architecture Overview
 
-This document provides a high-level overview of the Talos Kubernetes cluster architecture on OVH bare metal.
+The persistent cluster uses the consumer root in `infra/`. It owns the state backend and provider configuration, Argo CD, Shodan monitoring and the etcd backup bucket. The local `modules/talos-cluster` module provisions the dedicated server and manages machine configuration, bootstrap and upgrades. The VM test root in `infra/clusters/vm-e2e/` uses `modules/talos-cluster-vm` with independent state.
+
+ADR-0016 moves shared cluster logic into a provider-independent core and puts provisioning behind node adapters. The external cutover requires a signed module tag, a moves-only plan, and a clean plan after apply. Future version changes go through reviewed, exact-pin bumps. [ADR-0016](adr/0016-module-extraction-and-two-repo-topology.md) · [External module](https://github.com/xd-ventures/terraform-talos-cluster)
 
 ## System Architecture
 
@@ -180,19 +182,15 @@ See [ADR-0012](adr/0012-single-node-destructive-upgrades.md) for the original de
 
 ## Extension Points
 
-### Adding Nodes
-This requires significant infrastructure changes (see [ADR-0012](adr/0012-single-node-destructive-upgrades.md) for details):
-1. Provision additional OVH servers (separate `ovh_dedicated_server` resources)
-2. Open etcd ports (2379-2380) between control plane nodes
-3. Add API server load balancer or Talos VIP
-4. Configure Cilium tunnel mode for cross-node pod networking
-5. Create separate machine configs for control plane vs. worker nodes
-6. Each node needs its own Tailscale identity
+### Persistent multi-node migration
 
-### Adding Storage
-1. Create additional ZFS datasets
-2. Mount via machine config
-3. Configure local-path-provisioner paths
+The migration gate opens for a workload requiring node-level HA, a second worker, or a server renewal that forces the decision. A rehearsed restore and a passing fabric benchmark precede the build. The proposed topology uses three dedicated-vCPU control-plane nodes in one metro at under 10 ms RTT. The proposal calls for building that tier in parallel, verifying etcd, redeploying through GitOps, and then restoring the storage server as a worker. Cross-provider workers and the proposed Tailscale fabric depend on measured results. [Topology proposal](adr/0017-multi-node-topology-fabric-and-endpoint.md) · [Migration gate](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/341)
+
+### Storage and recovery
+
+OpenEBS ZFS LocalPV provisions volumes on the labelled storage node's existing mirror. A mirror tolerates a single device failure. Recovery from loss of the server requires an independent copy of the datasets. Longhorn becomes a candidate once two workers share a low-latency, same-provider storage network. etcd keeps its WAL on local storage. [Storage and recovery decisions](adr/0018-backup-restore-and-disaster-recovery.md)
+
+When enabled, talos-backup uploads encrypted etcd snapshots and a verification job checks decryption. A separate workflow copies recovery material off-provider. Snapshot verification and a full etcd restore exercise different failure paths. The first rehearsed restore, its elapsed time and remaining gaps are tracked in issue 318. [Recovery runbook](DISASTER_RECOVERY.md) · [Restore drill](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318)
 
 ## Talos Host Binary Reference
 
@@ -224,7 +222,7 @@ for any Jobs that use `nsenter` or `hostPID`.
 |---------|--------|----------|
 | System disk failure | Cluster down | Reinstall via Terraform (~15 min) |
 | Data disk failure | ZFS handles it | Replace disk, resilver |
-| Both disks fail | Full cluster loss | Reinstall via Terraform; data recovery requires external backups (Velero planned but not yet implemented) |
+| Both disks fail | Full cluster loss | Reprovision the node and recover etcd from a verified encrypted snapshot. Dataset recovery requires an off-box copy made before the loss. Issue [#361](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/361) tracks PV backup. |
 | Tailscale outage | No admin access | Emergency: disable firewall via iKVM |
 | Network partition | Workloads affected | Automatic recovery on reconnect |
 
