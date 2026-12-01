@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: VM Cilium bootstrap
+on:
+  pull_request:
+    paths:
+      - modules/talos-cluster-vm/templates/cilium-install.yaml.tftpl
+      - modules/talos-cluster-vm/variables.tf
+      - .github/workflows/vm-cilium.yml
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_wrapper: false
+      - name: Configure a disposable Kubernetes node for Cilium
+        run: |
+          cat > "$RUNNER_TEMP/kind.yaml" <<'YAML'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          networking:
+            disableDefaultCNI: true
+          YAML
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: vm-cilium-check
+          config: ${{ runner.temp }}/kind.yaml
+          node_image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+          wait: 0s
+      - name: Run the VM bootstrap and verify privileges are removed
+        run: |
+          set -euo pipefail
+          test "$(kubectl config current-context)" = kind-vm-cilium-check
+          work="$RUNNER_TEMP/vm-cilium"
+          mkdir "$work"
+          cp modules/talos-cluster-vm/templates/cilium-install.yaml.tftpl "$work/job.tftpl"
+          # Read both defaults from the fixture, including its distinct chart pin.
+          for name in cilium_cli_image cilium_version; do
+            awk -v name="$name" '$1=="variable" && $2=="\""name"\"" {take=1} take {print} take && /^}/ {exit}' \
+              modules/talos-cluster-vm/variables.tf >> "$work/variables.tf"
+          done
+          tofu -chdir="$work" console <<'HCL' | tr -d '"' | base64 -d > "$work/jobs.yaml"
+          base64encode(templatefile("job.tftpl", {cilium_version=var.cilium_version, cilium_cli_image=var.cilium_cli_image}))
+          HCL
+          chart=$(echo 'var.cilium_version' | tofu -chdir="$work" console | tr -d '"')
+          for revision in 1 2; do
+            kubectl apply -f "$work/jobs.yaml"
+            if ! kubectl -n kube-system wait --for=condition=complete job/cilium-install job/cilium-install-cleanup --timeout=6m; then
+              kubectl -n kube-system get pods -o wide
+              kubectl -n kube-system logs job/cilium-install || true
+              kubectl -n kube-system logs job/cilium-install-cleanup || true
+              exit 1
+            fi
+            kubectl -n kube-system get secret "sh.helm.release.v1.cilium.v$revision" -o jsonpath='{.metadata.labels.status}' | grep -Fx deployed
+            kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[?(@.name=="cilium-agent")].image}' | grep -F ":v$chart@"
+            kubectl wait --for=delete clusterrolebinding/cilium-installer --timeout=45s
+            kubectl -n kube-system wait --for=delete serviceaccount/cilium-installer --timeout=45s
+            kubectl -n kube-system delete job cilium-install cilium-install-cleanup --wait
+          done
+          kubectl wait --for=condition=Ready nodes --all --timeout=60s
