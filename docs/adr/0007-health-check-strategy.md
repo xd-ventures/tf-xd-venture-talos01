@@ -1,5 +1,7 @@
 # ADR-0007: Health Check Strategy
 
+> **Module amendment (2026-11-30).** The extracted core learns each node's Tailscale IP after its adapter completes first-boot config injection. A multi-node consumer can use these addresses for a post-bootstrap health check. The staged upgrade driver already passes the expected control-plane and worker addresses to `talosctl health`. The current dedicated-server consumer retains its separate cluster checks. [ADR-0016](0016-module-extraction-and-two-repo-topology.md) · [Core implementation](https://github.com/xd-ventures/terraform-talos-cluster/pull/10)
+
 ## Status
 Accepted
 

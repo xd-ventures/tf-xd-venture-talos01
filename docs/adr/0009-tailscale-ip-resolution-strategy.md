@@ -1,5 +1,7 @@
 # ADR-0009: Tailscale IP Address Resolution for Terraform Operations
 
+> **Module amendment (2026-11-30).** The extracted core looks up the configured tailnet hostname for each node after the matching adapter's provisioning handle becomes available. The resolved addresses feed API calls and the control-plane endpoint list in talosconfig. The Kubernetes API endpoint is supplied independently as a stable URL. The current consumer still follows the single-node lookup described below pending cutover. [ADR-0016](0016-module-extraction-and-two-repo-topology.md) · [Core implementation](https://github.com/xd-ventures/terraform-talos-cluster/pull/10)
+
 ## Status
 
 Accepted
