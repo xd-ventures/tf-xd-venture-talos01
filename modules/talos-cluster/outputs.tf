@@ -9,34 +9,34 @@
 # Cluster Health Status
 output "cluster_health_status" {
   description = "Cluster health check status (only available when Tailscale is disabled)"
-  value       = length(data.talos_cluster_health.this) > 0 ? "healthy" : "skipped (Tailscale enabled - verify manually)"
+  value       = module.core.talos_health_checked ? "healthy" : "skipped (Tailscale enabled - verify manually)"
 }
 
 # Server Outputs
 output "server_id" {
   description = "The service name/ID of the bare metal server"
-  value       = ovh_dedicated_server.talos01.service_name
+  value       = module.node.server_id
 }
 
 output "server_name" {
   description = "The name of the bare metal server"
-  value       = ovh_dedicated_server.talos01.display_name
+  value       = module.node.server_name
 }
 
 output "server_state_actual" {
   description = "The current state reported by OVH (may differ from var.server_state, the desired state)"
-  value       = ovh_dedicated_server.talos01.state
+  value       = module.node.server_state
 }
 
 output "server_ip" {
   description = "The IP address of the bare metal server"
-  value       = ovh_dedicated_server.talos01.ip
+  value       = module.node.public_ip
 }
 
 # Talos Configuration Outputs
 output "talos_schematic_id" {
   description = "The Talos image factory schematic ID"
-  value       = talos_image_factory_schematic.this.id
+  value       = module.core.schematic_ids["baremetal"]
 }
 
 output "talos_image_url" {
@@ -79,7 +79,7 @@ output "cluster_endpoint_public" {
 # Sensitive outputs - use with care
 output "talos_machine_config" {
   description = "Base64 encoded machine configuration (for manual apply if needed)"
-  value       = base64encode(data.talos_machine_configuration.controlplane.machine_configuration)
+  value       = base64encode(module.core.machine_configurations["seed"])
   sensitive   = true
 }
 
@@ -87,7 +87,7 @@ output "talosconfig" {
   description = "Talos client configuration for talosctl - ready to use YAML file"
   # When firewall is enabled, endpoints use the Tailscale IP (public IP is blocked).
   # When firewall is disabled, endpoints use the public IP.
-  value     = data.talos_client_configuration.this.talos_config
+  value     = module.core.talosconfig
   sensitive = true
 }
 
@@ -98,7 +98,7 @@ output "talosconfig_save_command" {
 
 output "bootstrap_completed" {
   description = "Indicates when the Talos cluster bootstrap was completed"
-  value       = talos_machine_bootstrap.this.id
+  value       = module.core.bootstrap_id
 }
 
 # Kubernetes access
@@ -112,10 +112,10 @@ output "kubeconfig" {
   # ts.net hostname when Tailscale is enabled (verified live: the replace
   # matches — see #252 discussion).
   value = local.tailscale_enabled ? replace(
-    talos_cluster_kubeconfig.this.kubeconfig_raw,
+    module.core.kubeconfig,
     "https://${local.cluster_ip}:6443",
     "https://${local.tailscale_ts_net_hostname}:6443"
-  ) : talos_cluster_kubeconfig.this.kubeconfig_raw
+  ) : module.core.kubeconfig
   sensitive = true
 }
 
@@ -132,7 +132,7 @@ output "kubeconfig_save_command" {
 # ts.net was incorrect), so it is returned as-is.
 output "kubeconfig_public_ip" {
   description = "Kubeconfig pointing at the public IP for emergency access while the firewall is disabled. WARNING: bypasses Tailscale."
-  value       = talos_cluster_kubeconfig.this.kubeconfig_raw
+  value       = module.core.kubeconfig
   sensitive   = true
 }
 
@@ -154,12 +154,12 @@ output "tailscale_fqdn" {
 # tailscale.tf so all outputs live in outputs.tf.
 output "tailscale_device_id" {
   description = "Tailscale device ID (from data source lookup)"
-  value       = length(data.tailscale_device.talos_node) > 0 ? data.tailscale_device.talos_node[0].id : null
+  value       = try(module.core.devices["seed"].id, null)
 }
 
 output "tailscale_device_ip" {
   description = "Tailscale device IP (from data source lookup, always current)"
-  value       = length(data.tailscale_device.talos_node) > 0 ? data.tailscale_device.talos_node[0].addresses[0] : null
+  value       = try(module.core.devices["seed"].ip, null)
 }
 
 output "tailscale_access_info" {
@@ -266,12 +266,16 @@ output "talos_backup_info" {
     schedule = null
     region   = null
   }
+  precondition {
+    condition     = !var.talos_backup_enabled || (var.talos_backup_age_public_key != "" && var.talos_backup_s3_bucket != "" && var.ovh_cloud_project_id != "")
+    error_message = "Enabling Talos backup requires an age recipient, S3 bucket and OVH cloud project ID."
+  }
 }
 
 # Raw kubeconfig (server URL = the connection endpoint, un-rewritten). The
 # consumer parses this to configure the kubernetes/helm/argocd providers.
 output "kubeconfig_raw" {
   description = "Raw kubeconfig as minted by the Talos provider (server URL not rewritten to ts.net)."
-  value       = talos_cluster_kubeconfig.this.kubeconfig_raw
+  value       = module.core.kubeconfig
   sensitive   = true
 }

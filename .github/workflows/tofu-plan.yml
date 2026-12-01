@@ -71,7 +71,19 @@ jobs:
           printf '%s\n' "$TERRAFORM_TFVARS" > infra/terraform.tfvars
           chmod 600 infra/backend.tfvars infra/terraform.tfvars
 
+      - name: Set up the consumer's OpenTofu version
+        if: github.head_ref == 'refactor/326-external-module-cutover'
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+        with:
+          tofu_version: "1.11.5"
+          tofu_wrapper: false
+
+      - name: Validate the moves-only plan without publishing private changes
+        if: github.head_ref == 'refactor/326-external-module-cutover'
+        run: python3 scripts/state_move_gate.py
+
       - name: Tofu plan
+        if: github.head_ref != 'refactor/326-external-module-cutover'
         uses: dflook/tofu-plan@0f690c855ee068cc5d4e0b9f3373b9b7990e73e0 # v3.1.3
         with:
           label: talos01
