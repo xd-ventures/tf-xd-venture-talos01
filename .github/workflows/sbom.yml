@@ -11,13 +11,17 @@ on:
     branches: [main]
     paths:
       - '**/*.tf'
+      - '**/*.tf.json'
+      - '**/*.tftpl'
       - '**/templates/**'
       - 'requirements*.txt'
       - 'scripts/extract_helm_releases.py'
       - 'scripts/inline_inventory.py'
       - 'scripts/sbom/**'
+      - 'scripts/tests/test_inline_inventory.py'
+      - 'scripts/tests/test_container_sbom.py'
       - 'scripts/container_sbom.py'
-      - 'infra/.terraform.lock.hcl'
+      - '**/.terraform.lock.hcl'
       - '.github/workflows/sbom.yml'
   release:
     types: [published]
@@ -93,6 +97,7 @@ jobs:
       - name: Generate complete container SBOMs
         run: |
           python3 -m pip install --constraint requirements-lock.txt PyYAML
+          python3 -m unittest scripts/tests/test_inline_inventory.py scripts/tests/test_container_sbom.py
           python3 scripts/extract_helm_releases.py . > sbom-output/inventory.json
           python3 scripts/container_sbom.py sbom-output
 

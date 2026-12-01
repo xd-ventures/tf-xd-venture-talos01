@@ -38,19 +38,25 @@ def machine_manifests(plan, root, module_address):
                 yield from (doc or {}).get("cluster", {}).get("inlineManifests", [])
 
 
-def manifest_images(plan, root, module_address, module, required):
+def manifest_images(plan, root, module_address, module, required, installer_name):
     entries = []
     observed = {}
     expected_cilium = plan["variables"].get("cilium_cli_image", {}).get("value")
+    if root == "infra" and not expected_cilium:
+        raise ValueError(f"{root}: missing caller Cilium image")
     for manifest in machine_manifests(plan, root, module_address):
         name = manifest["name"]
         for workload in yaml.safe_load_all(manifest["contents"]):
             if not workload:
                 continue
             ref = f'{workload["kind"]}/{workload["metadata"]["name"]}'
-            if name == "cilium-install" and ref in CILIUM_JOBS and expected_cilium:
+            if name == "cilium-install" and ref in CILIUM_JOBS:
                 containers = workload["spec"]["template"]["spec"]["containers"]
-                if expected_cilium not in {c["image"] for c in containers}:
+                primary = installer_name if ref == "Job/cilium-install" else "cleanup"
+                images = [c.get("image") for c in containers if c["name"] == primary]
+                if len(images) != 1 or not images[0]:
+                    raise ValueError(f"{root}: expected one {primary} container with an image in {ref}")
+                if expected_cilium and images[0] != expected_cilium:
                     raise ValueError(f"{root}: {ref} does not use the caller's Cilium image")
             for image in sorted(set(pod_images(workload))):
                 if not isinstance(image, str) or not image or "${" in image:
@@ -69,7 +75,7 @@ def render(root, fixture, key, required, workspace, repository, env):
     cwd = workspace / root
     test_dir = cwd / "sbom-tests"
     test_dir.mkdir()
-    shutil.copyfile(repository / "scripts/sbom" / f"{fixture}.tftest.hcl", test_dir / "images.tftest.hcl")
+    copy_source(repository, Path("scripts/sbom") / f"{fixture}.tftest.hcl", test_dir / "images.tftest.hcl")
     data_dir = workspace.parent / f"data-{fixture}"
     env = {**env, "TF_DATA_DIR": str(data_dir)}
     init = ["tofu", "init", "-backend=false", "-input=false", "-test-directory=sbom-tests"]
@@ -95,17 +101,26 @@ def render(root, fixture, key, required, workspace, repository, env):
         errors = [e["diagnostic"]["summary"] for e in events if e.get("diagnostic", {}).get("severity") == "error"]
         raise ValueError(f"{root}: mock render failed: {errors}")
     plans = {e["@testrun"]: e["test_plan"] for e in events if e["type"] == "test_plan"}
-    images = manifest_images(plans["render"], root, module["address"], module, required)
+    installer_name = "cilium-install" if fixture == "persistent" else "cilium"
+    images = manifest_images(plans["render"], root, module["address"], module, required, installer_name)
     if fixture == "persistent":
         override = plans["root_override"]
         if override["variables"]["cilium_cli_image"] == plans["render"]["variables"]["cilium_cli_image"]:
             raise ValueError("The root override test requires a different Cilium pin")
-        manifest_images(override, root, module["address"], module, required)
+        manifest_images(override, root, module["address"], module, required, installer_name)
     local_modules = {
         directory.relative_to(workspace).as_posix() for m in modules
         if (directory := (cwd / m["Dir"]).resolve()).is_relative_to(workspace)
     }
     return images, local_modules
+
+
+def copy_source(repository, name, destination):
+    source = repository / name
+    if source.resolve(strict=True) != source or not source.is_file():
+        raise ValueError(f"{name}: expected an ordinary repository file without symbolic links")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
 
 
 def rendered_inline_images(repository):
@@ -118,9 +133,11 @@ def rendered_inline_images(repository):
         for name in os.fsdecode(tracked).split("\0"):
             if not name or not (name.endswith((".tf", ".tf.json", ".tftpl")) or Path(name).name == ".terraform.lock.hcl"):
                 continue
-            dst = workspace / name
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(repository / name, dst)
+            copy_source(repository, name, workspace / name)
+        for root in ("infra", "infra/clusters/vm-e2e"):
+            entry = workspace / root
+            if not any(entry.glob("*.tf")) and not any(entry.glob("*.tf.json")):
+                raise ValueError(f"{root}: missing required root configuration")
         home = base / "home"
         home.mkdir()
         cache = Path(os.environ.get("TF_PLUGIN_CACHE_DIR", base / "provider-cache")).resolve()

@@ -161,11 +161,12 @@ def _resolve_interpolations(raw: str, variables: dict) -> str:
 if __name__ == "__main__":
     tf_dir = sys.argv[1] if len(sys.argv) > 1 else "."
 
+    rendered, modules = [], set()
+    if Path(tf_dir).resolve() == Path(__file__).resolve().parents[1]:
+        from inline_inventory import rendered_inline_images
+
+        rendered, modules = rendered_inline_images(tf_dir)
     helm_releases, skipped_helm_releases = extract_helm_releases(tf_dir)
-
-    from inline_inventory import rendered_inline_images
-
-    rendered, modules = rendered_inline_images(tf_dir)
     result = {
         "helm_releases": helm_releases,
         "skipped_helm_releases": skipped_helm_releases,
