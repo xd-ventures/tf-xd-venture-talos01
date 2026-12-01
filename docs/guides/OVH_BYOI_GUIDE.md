@@ -12,7 +12,7 @@ OVH BYOI allows installing a custom OS image on a dedicated server via the OVH A
 4. A **config drive** partition is created with your user data
 5. The server reboots into the installed OS
 
-This project automates steps 1-5 via the `ovh_dedicated_server_reinstall_task` resource in `main.tf`.
+This project automates steps 1-5 via the `ovh_dedicated_server_reinstall_task` resource in the signed [bare-metal adapter](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/node-ovh-baremetal/main.tf).
 
 ## Image Format
 
@@ -86,35 +86,28 @@ The OVH API token needs access to:
 
 ## Reinstall Process
 
-When `tofu apply` triggers a reinstall (image change, cluster config change, etc.):
+When the reviewed plan creates or replaces the OVH reinstall task:
 
 1. OVH API receives the reinstall request with image URL and user data
 2. Server reboots into OVH provisioning environment (~2-3 minutes)
 3. Image is downloaded and written to disk (~5-10 minutes depending on image size)
 4. Config drive is created with the Talos machine configuration
 5. Server reboots into Talos (~1-2 minutes)
-6. Talos reads config from the `config-2` drive and bootstraps Kubernetes
+6. Talos reads its config from `config-2`. On the first deployment, the core bootstraps the seed. Recovering a previously bootstrapped seed with empty etcd requires the operator to restore its snapshot.
 
-Total time: approximately 10-15 minutes from `tofu apply` to a running cluster.
+A typical initial OVH reinstall task takes 10–15 minutes. A recovery window must also allow for Talos startup, snapshot restore and workload verification.
 
 ### What Triggers a Reinstall
 
-The `terraform_data.reinstall_trigger` resource tracks **stable** configuration values. A reinstall is triggered when any of these change:
+The consumer passes its original trigger tuple to `module.talos.module.node.terraform_data.reinstall`. For the adopted server:
 
-- Image URL or type
-- Cluster name or Talos version
-- Cluster endpoint
-- Extensions list
-- CertSANs configuration
-- Tailscale hostname, tailnet, or extra args
-- Firewall toggle (`enable_firewall`) and the pod/service/Tailscale CIDRs — firewall rules are baked into the config drive, so changing them requires regenerating it
-- ZFS pool toggle (`zfs_pool_enabled`) and machine-level config patches (ZFS extension config, EPHEMERAL volume config, extraHostEntries) — baked into the machine config on the config drive
+- Image, version and extension changes trigger reinstallation in `reinstall` mode. In the deployed `upgrade` mode they select an in-place image upgrade. Changing modes alters the trigger tuple.
+- Image type, Tailscale hostname or extra arguments, the firewall toggle, ZFS enablement and the EPHEMERAL volume patch are tracked by the trigger.
+- Cluster name, endpoint, derived SAN and host entry, tailnet name, and pod/service/Tailscale network ranges are ignored **in the adopted tuple**. A separate setting can still affect the provider or endpoint connectivity. Always review the complete plan.
 
-See the `triggers_replace` list in `main.tf` for the authoritative set. Inline-manifest **content** (the Cilium/ZFS Jobs) is deliberately excluded — those changes apply live via `talos_machine_configuration_apply` without a reinstall.
+The [consumer tuple](../../modules/talos-cluster/talos.tf) and the [adapter lifecycle](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/node-ovh-baremetal/main.tf) jointly define this behavior. A fresh adapter uses a named trigger object. Inline-manifest content and auth-key expiry do not replace the adopted server. Manifest changes reach Talos through configuration apply. Check each resulting Kubernetes object separately.
 
-The Tailscale auth key is explicitly **excluded** — it rotates hourly but is only needed once during initial setup (`TS_AUTH_ONCE=true`).
-
-> **Encoding note**: `configDriveUserData` is base64-encoded in `main.tf`
+> **Encoding note**: the adapter base64-encodes `configDriveUserData`
 > (`base64encode(...)`). OVH decodes it before writing the config drive. Cleartext
 > mode is subject to OVH escape processing (`\n` → newline, etc.), which corrupted
 > the machine config and caused a 12-day outage — see the
