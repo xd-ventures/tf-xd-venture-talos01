@@ -19,7 +19,7 @@ Infrastructure-as-Code for deploying a production-ready Talos Kubernetes cluster
 
 The persistent cluster runs on one dedicated server. With `upgrade_mode = "upgrade"`, OpenTofu stages Talos version and extension changes in place, preserving etcd and ZFS across the reboot. The default `reinstall` mode reprovisions the disks. Check the current mode and the planned actions before changing either the image or mode. [Upgrade lifecycle](docs/adr/0013-upgrade-lifecycle-architecture.md) · [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
 
-The consumer under `infra/` currently calls this repository's bare-metal module. A separate VM configuration supports disposable multi-node testing. ADR-0016 sets the conditions for switching to a signed, exact-pinned external module release. [Module boundaries and migration](docs/adr/0016-module-extraction-and-two-repo-topology.md)
+The consumer under `infra/` uses the signed v0.1.0 release of the Talos core and OVH bare-metal adapter. Consumer-owned storage and backup configuration lives in `modules/talos-cluster/`. A separate VM configuration supports disposable multi-node testing. [Module boundaries and migration](docs/adr/0016-module-extraction-and-two-repo-topology.md)
 
 ## Architecture Overview
 
@@ -157,7 +157,7 @@ tofu init -backend-config=backend.tfvars
 # Import your existing dedicated server into state (one-time step).
 # Find the service name (e.g. ns1234567.ip-10-20-30.eu) in the OVH control
 # panel or via: GET /dedicated/server on api.ovh.com/console
-tofu import module.talos.ovh_dedicated_server.talos01 <service_name>
+tofu import module.talos.module.node.ovh_dedicated_server.this <service_name>
 
 tofu plan
 tofu apply
@@ -305,9 +305,8 @@ Once created, the pool is automatically imported on every boot by the `ext-zpool
 .
 ├── infra/                     # Consumer root, backend, provider config, Argo CD and backup storage
 │   └── clusters/vm-e2e/        # Disposable OVH Public Cloud cluster with separate state
-├── modules/talos-cluster/      # Dedicated server, config drive, Talos and Tailscale lifecycle
-│   ├── templates/              # Cilium, ZFS and etcd backup manifests
-│   └── scripts/                # Per-server Tailscale device cleanup
+├── modules/talos-cluster/      # Compatibility wrapper for the signed core and OVH adapter
+│   └── templates/              # Consumer-owned ZFS and etcd backup manifests
 ├── modules/talos-cluster-vm/   # Multi-node OpenStack VM fixture
 ├── gitops/                    # Kubernetes applications and storage configuration
 ├── scripts/                   # Cluster checks, rescue and verification tools
@@ -407,8 +406,8 @@ Inline-manifest content changes (the Cilium install Job, the ZFS pool Job — e.
 
 > [!NOTE]
 > certSANs and extraHostEntries changes still trigger a full reinstall — they are part
-> of the reinstall trigger (see `triggers_replace` in `modules/talos-cluster/main.tf` for the authoritative
-> list of what does and does not reinstall).
+> of the reinstall trigger (see `local.legacy_trigger` in
+> `modules/talos-cluster/talos.tf` for the adopted server’s trigger inputs).
 
 ## Troubleshooting
 

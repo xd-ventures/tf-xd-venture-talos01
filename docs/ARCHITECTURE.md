@@ -1,8 +1,8 @@
 # Architecture Overview
 
-The persistent cluster uses the consumer root in `infra/`. It owns the state backend and provider configuration, Argo CD, Shodan monitoring and the etcd backup bucket. The local `modules/talos-cluster` module provisions the dedicated server and manages machine configuration, bootstrap and upgrades. The VM test root in `infra/clusters/vm-e2e/` uses `modules/talos-cluster-vm` with independent state.
+The persistent cluster uses the consumer root in `infra/`. It owns the state backend and provider configuration, Argo CD, Shodan monitoring and the etcd backup bucket. The local `modules/talos-cluster` wrapper maintains the deployed variable and output contract. It passes storage and backup manifests to the v0.1.0 core and dedicated-server provisioning to the matching OVH adapter. The VM test root in `infra/clusters/vm-e2e/` uses `modules/talos-cluster-vm` with independent state.
 
-ADR-0016 moves shared cluster logic into a provider-independent core and puts provisioning behind node adapters. The external cutover requires a signed module tag, a moves-only plan, and a clean plan after apply. Future version changes go through reviewed, exact-pin bumps. [ADR-0016](adr/0016-module-extraction-and-two-repo-topology.md) · [External module](https://github.com/xd-ventures/terraform-talos-cluster)
+ADR-0016 governs the shared core and node adapters. Both source references use the same signed release tag. The cutover checks the address moves against existing state and verifies a clean plan after apply. Future version changes go through reviewed, exact-pin bumps. [ADR-0016](adr/0016-module-extraction-and-two-repo-topology.md) · [External module](https://github.com/xd-ventures/terraform-talos-cluster)
 
 ## System Architecture
 
