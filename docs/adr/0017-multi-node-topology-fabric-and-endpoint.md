@@ -160,8 +160,17 @@ A separate two-namespace control set the IPv4 transport MTU to 1,420.
 With a 1,420-byte WireGuard interface, 200 full-size inner DF packets per
 direction produced 400 outer fragments. Reducing the WireGuard MTU to 1,340
 and the VXLAN MTU to 1,290 yielded zero fragments and all 200 packets in each
-direction. The cause of the smaller effective Talos endpoint route remains
-open. [Controlled MTU experiment](https://github.com/xd-ventures/terraform-talos-cluster/issues/60#issuecomment-7312019095)
+direction. [Controlled MTU experiment](https://github.com/xd-ventures/terraform-talos-cluster/issues/60#issuecomment-7312019095)
+
+A three-guest Talos v1.13.5 diagnostic traced a 1,420-byte endpoint MTU to
+a per-destination IPv4 path MTU exception. During KubeSpan discovery, two
+members generated local ICMP Fragmentation Needed messages advertising 1,420
+bytes for their outgoing etcd peer traffic. The next sample showed 598
+seconds left on the exception in both the ordinary and WireGuard outer-socket
+route lookups. Their physical links stayed at 1,500 bytes. An ordinary
+1,450-byte DF echo reproduced the transition in both directions on a second
+pair. The third pair stayed at 1,500 bytes. Earlier throughput runs did not
+capture the packets that triggered their exceptions. [Route and packet evidence](https://github.com/xd-ventures/terraform-talos-cluster/issues/60#issuecomment-7313006675)
 
 The final 32-client fixture also ran a separate 10-second TCP throughput
 interval in each direction. The receiver measured 499 Mbit/s on path 1→2
