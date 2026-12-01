@@ -18,10 +18,10 @@ pip install pre-commit
 pre-commit install
 
 # Initialize OpenTofu (no backend credentials needed for development)
-tofu init -backend=false
+tofu -chdir=infra init -backend=false
 ```
 
-> **Note:** The `-backend=false` flag skips remote state configuration so you can validate, lint, and format without S3 credentials. Pre-commit hooks use this flag automatically. Only maintainers deploying the cluster need backend credentials — see `backend.tf` for details.
+> **Note:** The `-backend=false` flag skips remote state configuration so you can validate, lint, and format without S3 credentials. Pre-commit hooks use this flag automatically. Only maintainers deploying the cluster need backend credentials — see [infra/backend.tf](infra/backend.tf) for details.
 
 ## Development Workflow
 
@@ -61,7 +61,17 @@ Types: `feat:`, `fix:`, `docs:`, `refactor:`, `chore:`, `test:`
 pre-commit run --all-files
 ```
 
-This runs all the same checks as CI: OpenTofu formatting, validation, TFLint, ShellCheck, secret scanning, and more.
+Pre-commit runs the local CI hooks, including OpenTofu formatting and
+validation, TFLint, ShellCheck, and secret scanning. Run the Python unit
+suite directly with `python3 -m unittest discover -s scripts/tests`.
+The GitHub workflow separately runs CodeQL and Trivy.
+
+When adding major functionality, include an automated test for its observable
+behavior. For a bug fix, include a regression test when the existing suite
+would miss the failure. Use isolated inputs or mocks for cloud operations.
+For changes that require a live environment, identify the appropriate
+cluster-check or protected fixture run and include its result in the PR.
+The [testing strategy](docs/TESTING_STRATEGY.md) describes the live suites.
 
 ### 5. Open a Pull Request
 
