@@ -468,6 +468,19 @@ The single-node API is unavailable until etcd and the API server recover.
 
 ### Linked worktrees and issue checks
 
+Linked worktrees share the repository's signing configuration. A separate
+clone can report `Author identity unknown` when the identity is configured
+only in the original checkout. Set the approved author, signing format
+and signing-key reference with `git config --local` in the new clone.
+Keep the private signing key in its existing location. If GitHub CLI cannot
+locate a pushed branch in a single-branch clone, pass `--repo OWNER/REPO
+--base main --head BRANCH` to `gh pr create`.
+
+After a squash merge, a single-branch clone may refuse `git branch -d`
+because the feature commit has a different identity. Check the merged PR's
+head and confirm that the merge commit contains the branch's changes
+before deleting that verified local branch with `git branch -D`.
+
 Temporary worktrees can use a shell PATH without the checkout's copy of
 `rg`. Use `git grep` to search tracked files there. Older GitHub CLI
 versions also omit `closingIssuesReferences` from `gh pr view --json`.
