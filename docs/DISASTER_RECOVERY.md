@@ -653,6 +653,17 @@ them before starting:
 - Record timing and any gaps found — a drill that finds nothing usually means it
   wasn't exercised hard enough.
 
+For a credential-free rehearsal, run **Disposable Talos restore** from the
+Actions tab. It boots a single Talos QEMU guest with fresh machine secrets and
+Argo CD, encrypts and decrypts a real etcd snapshot with a temporary age key,
+then wipes the guest's EPHEMERAL partition. After Talos bootstraps from the
+snapshot, the workflow checks the original namespace UID and marker value,
+deletes the restored guestbook Deployment, and requires Argo CD to recreate it
+from the pinned Git commit with a new UID and healthy Pods. The runner destroys
+the VM and verifies cleanup. The full quarterly test also requires an archived
+production snapshot, its recovery identity from custody, and the isolated OVH
+scratch environment described above.
+
 **Drill log**
 
 | Date | Scenario | Environment | Result | Time to restore | Gaps found |

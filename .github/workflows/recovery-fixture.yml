@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+name: Disposable Talos restore
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/recovery-fixture.yml
+      - scripts/rehearse-etcd-restore.sh
+      - gitops/apps/guestbook.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-fixture-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Snapshot bootstrap and GitOps restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Prepare disposable KVM host
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm age zstd
+          work="$RUNNER_TEMP/talos-restore-fixture"
+          install -d -m 700 "$work"
+          curl --retry 3 --fail --silent --show-error --location \
+            https://github.com/siderolabs/talos/releases/download/v1.13.5/talosctl-linux-amd64 -o "$work/talosctl"
+          echo "cb12209727c0c4d57d74c0595f34d441ba491421e1d3c8a5142ed91028a20232  $work/talosctl" | sha256sum --check
+          chmod 755 "$work/talosctl"
+
+      - name: Boot the synthetic control plane and sync the guestbook from Git
+        run: scripts/rehearse-etcd-restore.sh create
+
+      - name: Recover the snapshot and verify Git self-healing
+        run: scripts/rehearse-etcd-restore.sh restore
+
+      - name: Destroy the fixture and verify cleanup
+        if: always()
+        run: scripts/rehearse-etcd-restore.sh destroy
