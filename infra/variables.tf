@@ -477,7 +477,7 @@ variable "talos_backup_verify_image" {
   description = "Non-root image (repo:tag@digest) with aws, age, zstd and GNU date for the daily decrypt-and-verify CronJob."
   type        = string
   # renovate: datasource=docker depName=ghcr.io/xd-ventures/talos-backup-verify
-  default = "ghcr.io/xd-ventures/talos-backup-verify:1@sha256:4fec2f514d64adec07d8423128ed29633fdd2b668d4ea4b4a9b1a921a5d19969"
+  default = "ghcr.io/xd-ventures/talos-backup-verify:1@sha256:05f67d74a92713e4794120541ab1de01ca235385578ebecc03f3831b36e7c6fd"
 
   validation {
     condition     = can(regex("^[\\w./-]+:[\\w.-]+@sha256:[a-f0-9]{64}$", var.talos_backup_verify_image))
