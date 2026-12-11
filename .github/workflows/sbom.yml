@@ -48,14 +48,14 @@ jobs:
 
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: 1.11.5
+          tofu_version: v1.13.11
           tofu_wrapper: false
 
       - name: Setup Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
           # renovate: datasource=github-releases depName=helm/helm
-          version: 'v4.3.2'
+          version: 'v4.3.3'
 
       - name: Setup Trivy
         run: |

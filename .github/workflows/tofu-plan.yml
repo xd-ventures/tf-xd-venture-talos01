@@ -74,7 +74,7 @@ jobs:
       - name: Set up the consumer's OpenTofu version
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: "1.11.5"
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
           tofu_wrapper: false
 
       - name: Check materialized tfvars against the consumer inputs
