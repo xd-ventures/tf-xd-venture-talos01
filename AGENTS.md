@@ -517,8 +517,12 @@ Inspect the inputs with OpenTofu and PyYAML installed by running
 `python3 scripts/extract_helm_releases.py .` from the repository root.
 A subtree invocation such as `python3 scripts/extract_helm_releases.py ./modules`
 uses local call-site discovery. Full-repository discovery requires both roots
-and rejects symbolic links in its configuration inputs. For pinned Helm
-charts, verify the archive against the configured repository index.
+and rejects symbolic links in its configuration inputs. For local
+`tofu init -backend=false` checks, a small tmpfs can fill while unpacking
+providers. Set `TF_DATA_DIR` to a fresh directory on disk and `TMPDIR` to
+disk-backed scratch space before retrying with the committed lockfile.
+
+For pinned Helm charts, verify the archive against the configured repository index.
 GitHub can cache a redirect past its signed URL expiry (HTTP 618). Retry the
 original release asset URL with a fresh query parameter and verify the same
 digest. The Helm provider also downloads the chart while planning an existing
@@ -528,6 +532,12 @@ the HTTP index digest at the same version when changing source. The SBOM
 renderer passes the exact OCI version to Helm. A chart render or image scan
 failure stops publication. A manual run
 on a feature branch produces review artifacts without submitting a snapshot.
+
+GitHub lists workflow artifacts by run ID at
+`repos/OWNER/REPO/actions/runs/RUN_ID/artifacts`. The SBOM archive name
+includes the full commit SHA from that run. Use the [advisory attribution
+procedure](docs/guides/OPENSSF_BEST_PRACTICES.md#attributing-supply-chain-alerts)
+to trace a private alert to each image or lockfile that contains the affected version.
 
 ### Hosted Talos QEMU fixtures
 

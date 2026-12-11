@@ -46,3 +46,29 @@ GitHub lists HCL, Python, Shell and Makefile in descending source-byte order.
 When submitting the form, record any required justifications and refresh
 time-dependent evidence. Keep private reports, dependency alert details and
 credential material out of public answers. [Maintainer attestation issue](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/467)
+
+## Attributing supply-chain alerts
+
+The `supply-chain` manifest combines the Python lockfile and scanned container
+images. Select the successful `SBOM Generation` run on `main` that submitted
+the snapshot under review. Set `run_id` to its numeric ID and download its
+CycloneDX reports to a private directory.
+
+```bash
+set -euo pipefail
+sbom_dir=$(mktemp -d)
+sha=$(gh run view "$run_id" --json headSha --jq .headSha)
+gh run download "$run_id" --name "sbom-$sha" --dir "$sbom_dir"
+```
+
+In the private Dependabot view, read the package ecosystem, name and affected
+version range. Match all three against the versioned package URLs in every
+`*.cdx.json`, using the ecosystem's naming and version rules. Each matching
+report's `metadata.component.name` identifies the image or lockfile. A package
+can appear at different versions in several images. For a compiled dependency,
+the report's `dependencies` edges can identify the binary that includes it.
+
+Check the available release of each owning artifact. Record the update or
+upstream follow-up and verify the next published inventory after rollout.
+Keep individual alert records and reachability assessments in the private
+security view. [Published SBOM runs](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/sbom.yml)
