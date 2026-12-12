@@ -1,6 +1,6 @@
 # Architecture Overview
 
-The persistent cluster uses the consumer root in `infra/`. It owns the state backend and provider configuration, Argo CD, Shodan monitoring and the etcd backup bucket. The local `modules/talos-cluster` wrapper maintains the deployed variable and output contract. It passes storage and backup manifests to the v0.1.0 core and dedicated-server provisioning to the matching OVH adapter. The VM test root in `infra/clusters/vm-e2e/` uses `modules/talos-cluster-vm` with independent state.
+The persistent cluster uses the consumer root in `infra/`. It owns the state backend and provider configuration, Argo CD, Shodan monitoring and the etcd backup bucket. The local `modules/talos-cluster` wrapper maintains the deployed variable and output contract. It passes storage and backup manifests to the v0.1.1 core and dedicated-server provisioning to the matching OVH adapter. The VM test root in `infra/clusters/vm-e2e/` uses `modules/talos-cluster-vm` with independent state.
 
 ADR-0016 governs the shared core and node adapters. Both source references use the same signed release tag. The cutover moved eleven existing state addresses. The apply, subsequent no-change plan and cluster checks passed. The first scheduled drift check is tracked in [#326](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/326). Future version changes go through reviewed, exact-pin bumps. [ADR-0016](adr/0016-module-extraction-and-two-repo-topology.md) · [External module](https://github.com/xd-ventures/terraform-talos-cluster)
 
@@ -121,7 +121,7 @@ ADR-0016 governs the shared core and node adapters. Both source references use t
 
 ### Access Control
 
-The deployed single control plane uses Talos host ingress filtering with a default block action. Its consumer supplies no inter-node CIDRs or extra fabric rules. The table shows the explicit source classes allowed by its signed rules. “Tailnet” covers the configured IPv4 and IPv6 ranges. A rule permits traffic to a port independently of whether a service is listening. [Signed firewall rules](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.0/modules/talos-core/firewall.tf) · [Consumer inputs](../modules/talos-cluster/main.tf)
+The deployed single control plane uses Talos host ingress filtering with a default block action. Its consumer supplies no inter-node CIDRs or extra fabric rules. The table shows the explicit source classes allowed by its signed rules. “Tailnet” covers the configured IPv4 and IPv6 ranges. A rule permits traffic to a port independently of whether a service is listening. [Signed firewall rules](https://github.com/xd-ventures/terraform-talos-cluster/blob/v0.1.1/modules/talos-core/firewall.tf) · [Consumer inputs](../modules/talos-cluster/main.tf)
 
 | Service | Protocol and port | Allowed source classes |
 | --- | --- | --- |

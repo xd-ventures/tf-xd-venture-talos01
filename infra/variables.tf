@@ -152,10 +152,10 @@ variable "extra_kernel_args" {
 # install Job, which reconciles the running installation via cilium upgrade
 # (#289) — no reinstall needed.
 variable "cilium_cli_image" {
-  description = "Cilium CLI image (repo:tag@digest) for the install Job. See: https://github.com/cilium/cilium-cli/releases"
+  description = "Digest-pinned image with the Cilium CLI, shell and kubectl for the bootstrap and cleanup Jobs."
   type        = string
-  # renovate: datasource=docker depName=quay.io/cilium/cilium-cli-ci
-  default = "quay.io/cilium/cilium-cli-ci:v0.18.2@sha256:503324c1fc7027e0daeb251ca2d4ad6b42d73c6be7a89cb8057cce8e59e50393"
+  # renovate: datasource=docker depName=ghcr.io/xd-ventures/talos-cilium-installer
+  default = "ghcr.io/xd-ventures/talos-cilium-installer:1@sha256:354258000ba613b46844ced1902833fcc0033cfdea320b3ca290d0ef8bcf196a"
 
   validation {
     condition     = can(regex("^[\\w./-]+:[\\w.-]+@sha256:[a-f0-9]{64}$", var.cilium_cli_image))

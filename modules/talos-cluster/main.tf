@@ -4,7 +4,7 @@
 # Keep the deployed tfvars and output contract in this consumer. The external
 # modules own the provider-independent core and the OVH provisioning adapter.
 module "node" {
-  source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.0"
+  source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/node-ovh-baremetal?ref=v0.1.1"
 
   ovh_subsidiary            = var.ovh_subsidiary
   monitoring_enabled        = var.monitoring_enabled
@@ -19,7 +19,7 @@ module "node" {
 }
 
 module "core" {
-  source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.0"
+  source = "git::https://github.com/xd-ventures/terraform-talos-cluster.git//modules/talos-core?ref=v0.1.1"
 
   cluster_name         = var.cluster_name
   cluster_endpoint     = local.actual_cluster_endpoint

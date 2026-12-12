@@ -114,10 +114,10 @@
     {
       "description": "Cilium bumps reconcile the live installation on apply",
       "matchPackageNames": [
-        "quay.io/cilium/cilium-cli-ci"
+        "ghcr.io/xd-ventures/talos-cilium-installer"
       ],
       "prBodyNotes": [
-        "**Note**: applying this bump re-runs the cilium-install Job, which reconciles the running Cilium via `cilium upgrade` (#289) \u2014 Cilium pods may roll briefly on the single node."
+        "For a persistent-cluster installer update, verify that both the install and cleanup Jobs run with the new digest. Cilium pods may roll briefly on the single node during reconciliation (#289)."
       ]
     }
   ],
