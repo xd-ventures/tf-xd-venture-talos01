@@ -69,3 +69,15 @@ MTU, wire counters and billing evidence in the same worksheet.
 Collect `node_network_transmit_bytes_total` on each physical public uplink and aggregate counter increases by billing pool. Select the billable interface once (on bonded hosts use the bond or its members). Attribute flows with Hubble or socket metrics. Reconcile against provider usage, filtering free private and same-provider routes where they share a NIC.
 
 Warn when usage reaches 80% of the allowance or when trailing seven-day daily usage projects depletion before the billing reset. For uncapped plans, alert when projected network spend exceeds the placement's monthly node-price saving. Use actual elapsed days, carry month-to-date usage into the forecast and include known rebuilds. At 95% review replica placement, image caching and telemetry volume before increasing the allowance.
+
+### Worked forecast and break-even
+
+Suppose a Vultr source would save USD 5 per billing cycle in compute and the alternative placement incurs no incremental transfer charge. Assume an effective allowance of 1,000 GB for the source pool, 700 GB of billable outbound traffic so far, 280 GB in the last seven days and ten days to reset. All inputs are illustrative decimal GB from the outer uplink after excluding exempt traffic. Substitute the allowance shown in the account. Vultr publishes an overage price of USD 0.01/GB. [Vultr overage rate and outbound meter](https://docs.vultr.com/support/platform/billing/what-is-the-bandwidth-overage-rate)
+
+| Forecast for the source | Cycle total | Overage | Compute saving after transfer |
+|---|---:|---:|---:|
+| Current traffic continues | 700 + (280 ÷ 7) × 10 = 1,100 GB | 100 GB × USD 0.01 = USD 1 | USD 4 |
+| One additional 200 GB rebuild | 1,100 + 200 = 1,300 GB | 300 GB × USD 0.01 = USD 3 | USD 2 |
+| Rebuild traffic reaches 400 GB | 1,100 + 400 = 1,500 GB | 500 GB × USD 0.01 = USD 5 | USD 0 |
+
+At 70% used, the recent rate already predicts exhaustion in 7.5 days, before reset. That triggers the forecast alert ahead of the 80% usage threshold. Above 1,500 GB the transfer overage exceeds the compute saving. Add any charges from the opposite direction or other billing pools before deciding on placement. Record provider-meter deltas and actual rebuild traffic from [the site measurements](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/342) when available.

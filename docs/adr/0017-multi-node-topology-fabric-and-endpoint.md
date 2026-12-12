@@ -1,5 +1,7 @@
 # ADR-0017: Multi-Node Topology, Node Fabric, and HA Endpoint
 
+> **Egress monitoring (2026-12-12).** For cross-provider placement, sum billable outbound bytes by source pool. Warn at 80% of the allowance or when the trailing seven-day rate projects exhaustion before reset. At 95%, review replica placement, image caching and telemetry. The worksheet shows how a rebuild affects the projected invoice and when it consumes the node-price saving. Actual site measurements and the fabric decision remain open. [Worked forecast](../guides/CROSS_PROVIDER_NETWORK.md#worked-forecast-and-break-even) · [Site measurements](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/342) · [Fabric benchmark](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333)
+
 ## Status
 Proposed
 
