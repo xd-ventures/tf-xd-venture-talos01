@@ -180,6 +180,31 @@ with a 1,420-byte effective endpoint route. The remaining five paths measured
 945–989 Mbit/s with 1,500-byte endpoint routes. The runner destroyed all
 three guests, the discovery service and the registry. [Final pod report and teardown](https://github.com/xd-ventures/terraform-talos-cluster/actions/runs/46651065796/job/142655073101)
 
+#### Tailscale TUN with one member behind NAT, 2026-12-12
+
+Three etcd v3.6.7 processes ran in separate Linux network namespaces on one
+host, sharing a kernel and an ext4 disk. Each member advertised its TUN IPv4
+address for peer TLS. A fourth namespace performed stateful IPv4 masquerading
+for one member. The peers ran the Talos extension's Tailscale 1.98.3 daemon
+and used a private Headscale v0.29.8 coordinator. Each profile issued 30,000
+one-KiB puts from 32 clients at a target of 100 puts/s. Metro added 5 ± 1 ms
+per sender. Degraded added 20 ± 5 ms and 0.1% packet loss per sender.
+Each latency column shows the worst p99 across members or peers.
+
+| Profile | Window (s) | Puts/s | WAL fsync p99 (ms) | Backend commit p99 (ms) | Peer RTT p99 (ms) | Direct probes | Result |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Baseline | 300.16 | 100.00 | 3.857 | 7.859 | 25.316 | 186 | Pass |
+| Metro | 300.15 | 99.99 | 3.676 | 9.796 | 50.688 | 186 | Peer RTT exceeded 50 ms |
+| Degraded | 300.18 | 99.99 | 3.744 | 7.472 | 202.524 | 186 | Peer RTT exceeded 50 ms |
+
+In each completed run, all six directions returned direct replies in 31
+rounds before, during and after the write window. Both peers saw the NAT
+router's translated address when probing the private member. Leadership
+stayed stable, every failed-proposal counter read zero and the small etcdctl
+performance check passed. The first degraded attempt ended on a curl timeout.
+The table uses its repeat on a fresh cluster with the same host, disk and
+settings. [Per-member results, NAT counters and teardown](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/333#issuecomment-7653709776)
+
 The deployment-shaped Tailscale TUN, Tailscale netstack, KubeSpan and
 provider-private network measurements remain outstanding. Decision 3 requires the
 Tailscale control-plane arm to span providers or regions with real NAT in
