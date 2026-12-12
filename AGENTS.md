@@ -464,6 +464,23 @@ against the applied state, reconcile that CronJob and run a one-off
 verification after each digest update. See the [backup verifier rollout
 procedure](docs/DISASTER_RECOVERY.md#rolling-out-the-backup-verifier-image).
 
+### Talos Cilium installer updates
+
+The in-place apply for #501 updated the seed machine configuration. Both
+Cilium Jobs were still absent on the node. Before an installer update,
+record the Helm revision and effective values. Watch `cilium-install` and
+`cilium-install-cleanup` in `kube-system` through the apply. Record each
+new Job UID, its successful Pod exit and runtime image digest before the
+ten-minute Job TTL expires.
+
+If both Jobs are missing after a successful apply, decode the applied
+`talos_machine_config` output and select its `cilium-install` inline
+manifest. Compare any existing objects with that manifest. Validate the
+missing objects with `kubectl create --dry-run=server` before creating
+them. Start the cleanup Job before the installer. Verify the
+existing-release upgrade, removal of both the binding and ServiceAccount,
+Helm values, agent health and DNS from a workload Pod. [Rollout evidence](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/501)
+
 ### ShellCheck hook installation
 
 On a cold runner, building shellcheck-py from its Git tag can fail with
@@ -551,6 +568,12 @@ GitHub lists workflow artifacts by run ID at
 includes the full commit SHA from that run. Use the [advisory attribution
 procedure](docs/guides/OPENSSF_BEST_PRACTICES.md#attributing-supply-chain-alerts)
 to trace a private alert to each image or lockfile that contains the affected version.
+
+The Dependabot alerts API uses cursor pagination. Use `gh api --paginate`
+with `repos/OWNER/REPO/dependabot/alerts?state=open&per_page=100`. A
+numeric `page` parameter returns HTTP 400. GitHub CLI 2.46 can also
+suggest a token-scope change for that response. Remove the `page`
+parameter and let the CLI follow GitHub's pagination links.
 
 ### Hosted Talos QEMU fixtures
 
