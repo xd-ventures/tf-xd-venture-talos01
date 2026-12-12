@@ -529,6 +529,12 @@ and rejects symbolic links in its configuration inputs. For local
 providers. Set `TF_DATA_DIR` to a fresh directory on disk and `TMPDIR` to
 disk-backed scratch space before retrying with the committed lockfile.
 
+When two submodules use the same Git tag, OpenTofu can copy the second
+module without its package's `.git` directory. To verify both downloads,
+read their `Source` and `Dir` entries in `$TF_DATA_DIR/modules/modules.json`,
+verify the signed tag, and compare each installed directory with its
+matching subtree in a checkout of that tag using `git diff --no-index`.
+
 For pinned Helm charts, verify the archive against the configured repository index.
 GitHub can cache a redirect past its signed URL expiry (HTTP 618). Retry the
 original release asset URL with a fresh query parameter and verify the same
