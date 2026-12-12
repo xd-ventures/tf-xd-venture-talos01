@@ -6,10 +6,11 @@ ovh_subsidiary = "FR"      # OVH subsidiary where server was ordered (FR, DE, ES
 monitoring_enabled = false # OVH monitoring; keep disabled — Talos does not respond to OVH's probes
 server_state       = "ok"  # Server state (ok, disabled, etc.)
 
-# Talos OS Configuration
-talos_version    = "v1.12.0"                       # Talos OS version to deploy
+# Talos and Kubernetes versions are a supported pair. Update both together.
+talos_version      = "v1.13.5"
+kubernetes_version = "1.36.2"
+
 # upgrade_mode   = "reinstall"                     # "upgrade" = in-place talosctl upgrades (ADR-0013 Phase 2); flipping cascades ONE reinstall — see runbook
-# kubernetes_version = "1.35.0"                    # Must match talos_version's support matrix (see variables.tf)
 cluster_name     = "talos-xd-venture"              # Kubernetes cluster name
 cluster_endpoint = "https://<server-ip>:6443"      # Replace <server-ip> with actual server IP (used when Tailscale not configured)
 talos_extensions = []                              # Image factory extensions, full names (e.g., ["siderolabs/qemu-guest-agent", "siderolabs/iscsi-tools"])
