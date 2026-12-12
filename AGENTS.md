@@ -429,8 +429,10 @@ During the #326 state migration, a transient Helm refresh error stopped the guar
 
 If `gh run view --log` produces empty output, get the job ID from
 `gh run view RUN_ID --json jobs` and read the job log with
-`gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. Limit displayed
-lines to the diagnostics needed because plan logs can contain identifiers.
+`gh api repos/{owner}/{repo}/actions/jobs/JOB_ID/logs`. A running job can
+return HTTP 404 from the log endpoint. Check the job's status and read
+the log after it completes. Limit displayed lines to the diagnostics
+needed because plan logs can contain identifiers.
 
 If a PR plan ran during another PR's production apply, check that the head
 includes the merged configuration. Rerun the plan after the apply finishes

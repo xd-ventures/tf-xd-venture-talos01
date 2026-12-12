@@ -333,29 +333,45 @@ is the single most important recovery path; it is the first drilled procedure
 ### Step 1: Fetch keys and the node endpoint
 
 ```bash
-# Run in a private, memory-backed or encrypted session workspace.
 set -euo pipefail
 umask 077
+: "${RECOVERY_DIR:?set to an existing private, absolute recovery directory}"
+[[ "$RECOVERY_DIR" == /* && -d "$RECOVERY_DIR" ]]
 # Read the private identity without echo or shell history.
 read -rs -p "etcd snapshot age identity: " AGE_SECRET_KEY
 printf '\n'
-
-# Node API endpoint + talosconfig (identifiers are not committed — read them
-# from outputs, never hardcode them in a public doc). talosctl reaches the node
-# over Tailscale, so use its Tailscale IP.
-export TALOSCONFIG=$PWD/talosconfig
-tofu -chdir=infra output -raw talosconfig > "$TALOSCONFIG"
-NODE_IP=$(tofu -chdir=infra output -raw tailscale_device_ip)
 ```
 
-For a rehearsal, use the isolated scratch control-plane endpoint and its
-talosconfig for steps 4–6. Never use the production node or auth keys for a
-drill. Keep scratch nodes off the production tailnet.
+Set `RECOVERY_TARGET=drill` for a rehearsal and use the talosconfig and address
+from provisioning the scratch cluster on its isolated network. For an in-place
+production recovery, set `RECOVERY_TARGET=production` and start from the consumer
+checkout. Match the selected address to the recovery inventory before resetting a node.
+
+```bash
+case "${RECOVERY_TARGET:?choose drill or production}" in
+    drill)
+        export TALOSCONFIG="${SCRATCH_TALOSCONFIG:?absolute path to the scratch talosconfig}"
+        NODE_IP="${SCRATCH_CONTROL_PLANE_IP:?address of the scratch control plane}"
+        ;;
+    production)
+        export TALOSCONFIG="$RECOVERY_DIR/persistent.talosconfig"
+        tofu -chdir=infra output -raw talosconfig > "$TALOSCONFIG"
+        NODE_IP=$(tofu -chdir=infra output -raw tailscale_device_ip)
+        ;;
+    *) echo "Unknown recovery target" >&2; exit 1 ;;
+esac
+cd -- "$RECOVERY_DIR"
+[[ "$TALOSCONFIG" == /* && -s "$TALOSCONFIG" ]]
+talosctl -e "$NODE_IP" -n "$NODE_IP" version
+```
 
 ### Step 2: Download the latest snapshot
 
-Primary (OVH) — read with the **talos-backup writer** credential that owns the
-objects (OVH per-object ownership blocks other users):
+For a synthetic rehearsal, use the fixture's encrypted archive as
+`snapshot.age` in step 3. For an archived OVH snapshot, read with the **talos-backup writer**
+credential that owns the objects. Obtain the source bucket's region from
+custody or the `region` field of `tofu -chdir=infra output -json talos_backup_info`
+from the consumer checkout.
 
 ```bash
 # talos-backup writer creds — the identity that OWNS the snapshot objects. They
@@ -364,8 +380,8 @@ objects (OVH per-object ownership blocks other users):
 export AWS_ACCESS_KEY_ID='<from talos_backup_secret_command>'
 export AWS_SECRET_ACCESS_KEY='<from talos_backup_secret_command>'
 
-REGION=$(tofu -chdir=infra output -json talos_backup_info | jq -r .region)   # e.g. gra
-OVH_S3="https://s3.${REGION}.io.cloud.ovh.net"
+: "${BACKUP_REGION:?set to the region of the source OVH bucket}"
+OVH_S3="https://s3.${BACKUP_REGION}.io.cloud.ovh.net"
 BUCKET='<talos_backup_s3_bucket, from terraform.tfvars>'        # not an output (identifier, #300)
 
 # Newest object under the cluster prefix (<cluster_name>/, from terraform.tfvars):
@@ -694,6 +710,7 @@ scratch environment described above.
 | 2026-07-11 | 7 (etcd) — mechanism | Local etcd container | Snapshot restored and data verified. | About 3 min overall | Tested the database restore in isolation. [Report](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318#issuecomment-4948945642) |
 | 2026-12-01 | 7 (etcd) — node bootstrap and GitOps | Disposable single-node Talos v1.13.5 QEMU guest, fresh PKI and in-run snapshot | Restored the namespace UID and marker. Argo CD recreated the guestbook from its pinned Git revision. The fixture verified teardown. | 245 s from reset to healthy guestbook | Covered a single control plane with a temporary age key. [Hosted drill](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/runs/46639670742/job/142615213358) |
 | 2026-12-01 | (c) filesystem PV | disposable claim and distinct recovery dataset on the live test pool, locked B2 copy | Source writer synced a sentinel. Exported a 47,704-byte encrypted full stream and restored it from B2. The restored file matched byte for byte. | Export 14 s. | Prefix-scoped B2 keys return HTTP 403 for HEAD on an absent object. Skip the destination probe on UUID object names. A delete-less one-hour key was revoked after readback. The ciphertext remains under seven-day governance lock until 2026-12-08 UTC. The drill used a temporary age key and tested data restoration on the same host. |
+| 2026-12-12 | 7 (etcd) — repeat node restore | Fresh single-node Talos v1.13.5 QEMU guest and encrypted fixture snapshot | Verified the pre-snapshot marker and namespace UID. Argo CD recreated the deleted guestbook at the pinned revision. Guest and network teardown passed. | 386 s from reset to healthy guestbook | Repeated the single-node rehearsal. The archived OVH backup remains the next operational test. [Run and cleanup](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/runs/48979437463/job/150648464476) |
 | Pending | 7 (etcd) — operational drill | Isolated hourly OVH Public Cloud VM | Awaiting the latest talos-backup production archive and the custodian-held recovery identity. | — | Verify bootstrap, workload reconciliation and teardown on the recovery VM. [Drill acceptance](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/318) |
 
 ---
