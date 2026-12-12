@@ -53,11 +53,11 @@ The original `v0.1.0` cutover moved eleven state addresses. The apply, cluster c
 │  │                                                                │  │
 │  │  NVMe 0 (960GB)              NVMe 1 (960GB)                    │  │
 │  │  ┌──────────────────┐        ┌──────────────────┐              │  │
-│  │  │ Talos System     │        │                  │              │  │
-│  │  │ (~20GB)          │        │                  │              │  │
+│  │  │ Talos system     │        │                  │              │  │
+│  │  │ and EPHEMERAL    │        │                  │              │  │
 │  │  ├──────────────────┤        │                  │              │  │
 │  │  │ ZFS Partition    │◄──────►│ ZFS Partition    │  MIRROR      │  │
-│  │  │ (~940GB)         │        │ (~940GB)         │              │  │
+│  │  │ (remaining space)│        │ (data disk)      │              │  │
 │  │  └──────────────────┘        └──────────────────┘              │  │
 │  │           │                          │                         │  │
 │  │           └──────────┬───────────────┘                         │  │
@@ -110,7 +110,7 @@ The original `v0.1.0` cutover moved eleven state addresses. The apply, cluster c
 | Component | Technology | Purpose |
 |-----------|------------|---------|
 | System Disk | NVMe (Talos-managed) | OS, etcd, ephemeral |
-| Data Storage | ZFS Mirror | Persistent volumes |
+| Data Storage | ZFS mirror | The OS disk contributes space left after Talos partitions, including EPHEMERAL. The smaller mirror member limits usable capacity. The consumer defaults to a 100 GiB EPHEMERAL cap at initial provisioning. [Consumer input](../infra/variables.tf) · [Disk layout](adr/0004-storage-strategy.md#disk-layout) |
 | PV provisioner | OpenEBS ZFS LocalPV CSI | The default `openebs-zfspv` StorageClass binds filesystem claims to the pool-labelled node. [StorageClass](../gitops/manifests/storage/storageclass.yaml) |
 | Backup | talos-backup and the Offsite Backup workflow | Encrypted etcd snapshots in OVH and an off-provider B2 copy. B2 also holds the encrypted configuration bundle and streams for backed-up filesystem PVCs. [Recovery coverage](DISASTER_RECOVERY.md#what-is-and-isnt-backed-up) |
 
@@ -167,7 +167,7 @@ The upgrade lifecycle is defined in [ADR-0013](adr/0013-upgrade-lifecycle-archit
 | Aspect | Implication |
 |--------|-------------|
 | Availability | No fault tolerance — any node failure is a total cluster outage |
-| Maintenance | Every upgrade or maintenance task requires cluster downtime |
+| Maintenance | A Talos image or extension upgrade reboots the only node and interrupts the API and workloads. Inline-manifest changes can apply while the node stays up. [Upgrade lifecycle](adr/0013-upgrade-lifecycle-architecture.md) |
 | etcd | Quorum of 1 — no redundancy for cluster state |
 | Data | ZFS pools do not survive reinstall — external backups required for persistent data |
 | Monitoring | Observability stack runs on the node it monitors |
@@ -215,7 +215,7 @@ for any Jobs that use `nsenter` or `hostPID`.
 | System disk failure | Single control plane unavailable | Diagnose the boot disk and mirror. If reimaging is necessary, provision with the original cluster PKI and recover etcd from a verified snapshot. |
 | Data disk failure | ZFS handles it | Replace disk, resilver |
 | Both disks fail | Full cluster loss | Reprovision the node and recover etcd from a verified encrypted snapshot. Dataset recovery requires an off-box copy made before the loss. Restore each covered filesystem claim from its verified B2 stream. [PV restore procedure](DISASTER_RECOVERY.md#pv-backup-and-restore) |
-| Tailscale outage | No admin access | Emergency: disable firewall via iKVM |
+| Tailscale outage | Operators lose the tailnet path to the APIs | Check the device identity and diagnose the running node through the out-of-band console. [Tailnet recovery](OPERATIONS_RUNBOOK.md#tailscale-connection-lost-server-running) |
 | Network partition | Workloads affected | Automatic recovery on reconnect |
 
 ## Related Documents

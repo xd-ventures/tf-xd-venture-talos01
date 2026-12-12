@@ -24,6 +24,29 @@ The persistent cluster and paid test fixtures have different state, credentials 
 3. **Keep benchmark evidence tied to its fixture.** A synthetic render can establish byte parity, and a local etcd quorum can test the benchmark harness. Provider boot, host capabilities, NAT and billing need measurements on the named providers.
 4. **Keep the 0.x release and registry gates separate.** A signed early release makes a traceable zero-diff consumer cutover possible before HA e2e earns v1.0.0.
 
+## Verify the published registry sources
+
+The deployed `v0.1.1` consumer uses signed Git sources. When the registry publishes `v1.0.0` under #338, copy the following lookup into a new directory as `main.tf`. It checks the package root and the two submodules used by the persistent wrapper. [Release criteria](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/338) · [Deployed wrapper](../../modules/talos-cluster/main.tf)
+
+```hcl
+module "cluster" {
+  source  = "xd-ventures/cluster/talos"
+  version = "= 1.0.0"
+}
+
+module "core" {
+  source  = "xd-ventures/cluster/talos//modules/talos-core"
+  version = "= 1.0.0"
+}
+
+module "baremetal" {
+  source  = "xd-ventures/cluster/talos//modules/node-ovh-baremetal"
+  version = "= 1.0.0"
+}
+```
+
+Run `tofu get` there. It downloads module source and requires no provider or backend credentials. Check that all three resolve at `1.0.0` and match the corresponding directories in the signed tag. Record the result in #338. If the consumer keeps its signed Git pins, record that decision and the deployed tag. If it switches, update both sources in one consumer PR and review its production plan. Finish #339 against the source actually deployed. [OpenTofu module sources](https://opentofu.org/docs/language/modules/sources/) · [OpenTofu get](https://opentofu.org/docs/cli/commands/get/)
+
 ## Enroll the OVH fixture project
 
 The protected module environment uses the existing Public Cloud project

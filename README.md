@@ -13,7 +13,7 @@ This repository deploys and operates a single-node Talos Kubernetes cluster on a
 
 - **Immutable OS**: Talos Linux - secure, minimal, API-managed Kubernetes OS
 - **Modern Networking**: Cilium CNI with eBPF dataplane, kube-proxy replacement, and Hubble observability
-- **Zero-Trust Access**: Tailscale for secure API access (no public IP exposure)
+- **Operator access** uses Tailscale for the Talos and Kubernetes APIs. The deployed host firewall blocks public access to both.
 - **Data Redundancy**: ZFS mirror for persistent storage across NVMe drives
 - **GitOps Ready**: ArgoCD integration for application deployment
 - **Automated Bootstrapping**: Single `tofu apply` provisions the cluster, including ZFS pool creation (when enabled)
@@ -26,48 +26,24 @@ OpenEBS ZFS LocalPV keeps volumes on the server's mirror. Recovery after losing 
 
 ## Architecture Overview
 
+```mermaid
+flowchart TD
+    root["Persistent consumer · infra/"] --> wrapper["Local wrapper · modules/talos-cluster/"]
+    subgraph upstream["Signed module release"]
+        core["talos-core"]
+        adapter["node-ovh-baremetal"]
+    end
+    wrapper --> core
+    wrapper --> adapter
+    core -->|Machine config and disk image URL| adapter
+    adapter -->|OVH provisioning| host["One OVH dedicated server"]
+    core -->|Bootstrap and live configuration| host
+    host -->|Encrypted etcd snapshots| ovh["OVH backup bucket"]
+    ovh -->|Daily offsite copy| b2["Backblaze B2"]
+    host -->|Filesystem PV exports via Offsite Backup| b2
 ```
-                           INTERNET
-                               │
-                  ┌────────────┴───────────────┐
-                  │                            │
-             [Cloudflare]                  [Blocked]
-             (Planned)                     (Firewall)
-                  │                            │
-                  ▼                            ▼
-┌──────────────────────────────────────────────────────────────┐
-│                    OVH Dedicated Server                       │
-│  ┌─────────────────────────────────────────────────────────┐  │
-│  │                   Talos Linux (GRUB Boot)               │  │
-│  │                                                         │  │
-│  │  ┌─────────────────┐  ┌───────────────────────────────┐ │  │
-│  │  │   Tailscale     │  │          Cilium CNI           │ │  │
-│  │  │   Extension     │  │   • eBPF dataplane            │ │  │
-│  │  │   (100.x.x.x)   │  │   • Hubble observability      │ │  │
-│  │  └─────────────────┘  │   • VXLAN overlay (pinned)    │ │  │
-│  │                       └───────────────────────────────┘ │  │
-│  │                                                         │  │
-│  │  ┌────────────────────────────────────────────────────┐ │  │
-│  │  │           Kubernetes Control Plane                 │ │  │
-│  │  │   • API Server (6443) - admin access via Tailscale │ │  │
-│  │  │   • etcd - one member, metrics on loopback         │ │  │
-│  │  └────────────────────────────────────────────────────┘ │  │
-│  │                                                         │  │
-│  │  ┌────────────────────────────────────────────────────┐ │  │
-│  │  │              ZFS Storage (mirror)                  │ │  │
-│  │  │   NVMe 0 ◄─────────────────────► NVMe 1            │ │  │
-│  │  │              /var/mnt/data                         │ │  │
-│  │  └────────────────────────────────────────────────────┘ │  │
-│  └─────────────────────────────────────────────────────────┘  │
-└──────────────────────────────────────────────────────────────┘
-                              │
-                         [Tailscale]
-                          (VPN Mesh)
-                              │
-       ┌──────────────────────┴──────────┐
-       │                                 │
- [Admin Laptop]                     [Other Nodes]
-```
+
+The architecture guide covers the node's network and disk layout, the separate VM test root and the module's protected test environments. [Architecture guide](docs/ARCHITECTURE.md)
 
 ## Quick Start
 
@@ -133,7 +109,7 @@ See the [Tailscale Terraform provider docs](https://tailscale.com/kb/1210/terraf
 
 ### 2. Configure Variables
 
-Run the OpenTofu and tfvars commands below from `infra/`. Run `make` targets from the repository root.
+Run the OpenTofu and tfvars commands below from `infra/`. Run `make` targets from the repository root. The sample pins Talos `v1.13.5` and Kubernetes `1.36.2` together. Check the support matrix for the target Talos release when changing either version. [Consumer sample](infra/terraform.tfvars.example) · [Talos 1.13 support matrix](https://docs.siderolabs.com/talos/v1.13/getting-started/support-matrix)
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
@@ -142,7 +118,7 @@ cp terraform.tfvars.example terraform.tfvars
 
 Key variables:
 ```hcl
-ovh_subsidiary     = "FR"                    # OVH region
+ovh_subsidiary     = "FR"                    # OVH subsidiary where the server was ordered
 cluster_name       = "talos-cluster"         # Cluster name
 tailscale_hostname = "talos-cluster"         # Tailscale hostname
 tailscale_tailnet  = "tail12345"             # Your tailnet name
@@ -243,7 +219,7 @@ config:
 errors: No known data errors
 ```
 
-> **Note**: IPs and hostnames are sanitized. Actual deployment time is ~15 minutes, dominated by the OVH server reinstall.
+The console transcript is from an earlier Talos v1.12.3 deployment. Its IPs and hostnames are sanitized. The initial deployment took about 15 minutes, mostly for the OVH server reinstall.
 
 </details>
 
@@ -347,7 +323,7 @@ tofu fmt -check             # check formatting
 
 ### Module release
 
-Verify the signed upstream tag and review the release diff. Update both exact Git source references in the wrapper in one consumer PR. Check the production plan for the expected changes, particularly the reinstall trigger and machine secrets. After the approved apply, verify the affected workload and scheduled drift. [Consumer wrapper](modules/talos-cluster/main.tf) · [v0.1.1 release rollout](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527)
+Verify the signed upstream tag and review the release diff. Update both exact Git source references in the wrapper in one consumer PR. Check the production plan for the expected changes, particularly the reinstall trigger and machine secrets. After the approved apply, verify the affected workload and scheduled drift. The consumer uses Git sources today. The rollout guide gives the three source lookups to verify after v1 registry publication. [Consumer wrapper](modules/talos-cluster/main.tf) · [v0.1.1 release rollout](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527) · [Registry source verification](docs/guides/MODULE_ROLLOUT.md#verify-the-published-registry-sources)
 
 ### Talos version or extensions
 
@@ -449,7 +425,7 @@ For AI agents, see [AGENTS.md](AGENTS.md) for detailed workflow instructions.
 
 ## References
 
-- [Talos Documentation](https://www.talos.dev/v1.12/)
+- [Talos 1.13 documentation](https://docs.siderolabs.com/talos/v1.13/getting-started/getting-started)
 - [Cilium Documentation](https://docs.cilium.io/)
 - [OVH BYOI Guide](https://help.ovhcloud.com/csm/en-dedicated-servers-bringyourownimage)
 - [Tailscale Documentation](https://tailscale.com/kb/)
