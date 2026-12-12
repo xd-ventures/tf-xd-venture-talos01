@@ -1,5 +1,9 @@
 # ADR-0016: Module Extraction and Two-Repo Topology
 
+> **Deployment and support status (2026-12-12).** The persistent root now lives under `infra/` and consumes the public module through its local wrapper. The first signed `v0.1.0` cutover moved eleven state addresses and passed its apply, cluster checks and first scheduled drift check. Production has since advanced to the signed `v0.1.1` Git sources. [Cutover record](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/326) · [Scheduled drift](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/runs/47062165110) · [Production release update](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527)
+>
+> Module PRs run credential-free validation. The protected upstream workflow targets two OVH Public Cloud examples. Each topology needs a recorded live run to qualify for Tier 1. The consumer's separate VM root uses a local OpenStack module. The v1 registry release remains pending. [Deployed architecture](../ARCHITECTURE.md) · [Module support policy](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/SUPPORT.md) · [Registry release gate](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/338)
+
 ## Status
 Accepted
 

@@ -7,7 +7,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12196/badge)](https://www.bestpractices.dev/en/projects/12196/passing)
 [![OpenTofu](https://img.shields.io/badge/OpenTofu-%3E%3D1.10.0-blue.svg)](https://opentofu.org/)
 
-Infrastructure-as-Code for deploying a production-ready Talos Kubernetes cluster on OVH dedicated servers.
+This repository deploys and operates a single-node Talos Kubernetes cluster on an OVH dedicated server using OpenTofu.
 
 ## Features
 
@@ -20,7 +20,9 @@ Infrastructure-as-Code for deploying a production-ready Talos Kubernetes cluster
 
 The persistent cluster runs on one dedicated server with `upgrade_mode = "upgrade"`. OpenTofu stages Talos version and extension changes in place, preserving etcd and ZFS across the reboot. The consumer default for new deployments, `reinstall`, reprovisions the disks. Check the current mode and the planned actions before changing either the image or mode. [Upgrade lifecycle](docs/adr/0013-upgrade-lifecycle-architecture.md) · [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
 
-The consumer under `infra/` uses the signed v0.1.1 release of the Talos core and OVH bare-metal adapter. To upgrade the module, verify the release signature and update both exact Git tag references together in the consumer wrapper. Review its production plan before applying. The wrapper also owns the storage and backup configuration. A separate VM configuration supports disposable multi-node testing. [Signed release](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.1) · [Consumer wrapper](modules/talos-cluster/main.tf) · [Module boundaries](docs/adr/0016-module-extraction-and-two-repo-topology.md)
+The production root under `infra/` consumes the signed `v0.1.1` Talos core and OVH bare-metal adapter. Its local wrapper supplies storage and backup configuration. The consumer VM root and upstream Public Cloud examples have separate state and test roles. [Signed release](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.1) · [Consumer wrapper](modules/talos-cluster/main.tf) · [Architecture and test coverage](docs/ARCHITECTURE.md)
+
+OpenEBS ZFS LocalPV keeps volumes on the server's mirror. Recovery after losing that server uses encrypted etcd snapshots in OVH Object Storage and offsite copies in Backblaze B2, including filesystem claims with a successful export. The recovery runbook records the restore drills. Persistent HA waits for a workload, second-worker or renewal trigger, a rehearsed restore and a passing fabric benchmark. Longhorn requires at least two workers on a low-latency, same-provider storage network. [Recovery runbook](docs/DISASTER_RECOVERY.md) · [Migration gate](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/341) · [Storage decision](docs/adr/0018-backup-restore-and-disaster-recovery.md)
 
 ## Architecture Overview
 
@@ -312,7 +314,7 @@ tofu output firewall_verification_commands
 
 The S3 backend is active by default. Environment-specific values (bucket, region, endpoint) are supplied via a `-backend-config` file so nothing sensitive is committed to the repository.
 
-Any S3-compatible object storage works (OVH, AWS, MinIO, etc.). This project uses OVH Object Storage to keep all infrastructure within a single provider.
+The production OpenTofu state lives in OVH Object Storage. The offsite workflow also copies an encrypted recovery bundle to Backblaze B2 for use during provider loss. [Off-provider recovery](docs/DISASTER_RECOVERY.md#scenario-8-full-loss-recovery-from-the-off-provider-copy-ovh-gone)
 
 ### Setup
 
@@ -343,29 +345,13 @@ tofu fmt -check             # check formatting
 
 ## Upgrades
 
-The upgrade lifecycle is defined in [ADR-0013](docs/adr/0013-upgrade-lifecycle-architecture.md); step-by-step procedures live in the [Operations Runbook](docs/OPERATIONS_RUNBOOK.md).
+### Module release
 
-### Talos Version Upgrade
+Verify the signed upstream tag and review the release diff. Update both exact Git source references in the wrapper in one consumer PR. Check the production plan for the expected changes, particularly the reinstall trigger and machine secrets. After the approved apply, verify the affected workload and scheduled drift. [Consumer wrapper](modules/talos-cluster/main.tf) · [v0.1.1 release rollout](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527)
 
-```bash
-# Update talos_version in terraform.tfvars
-talos_version = "v1.13.0"
+### Talos version or extensions
 
-# Apply. With upgrade_mode = "reinstall" (default) this triggers a full
-# reinstall (wipes etcd and ZFS pools). With upgrade_mode = "upgrade"
-# (ADR-0013 Phase 2) it upgrades in place via talosctl — data survives.
-tofu apply
-```
-
-### Add Extensions
-
-```bash
-# Add to talos_extensions list
-talos_extensions = ["siderolabs/iscsi-tools"]
-
-# Apply the reviewed plan using the configured upgrade mode.
-tofu apply
-```
+For the deployed node, change `talos_version` or `talos_extensions` in the protected consumer inputs. Schedule the single-node outage, verify backups, and review a saved plan from the operator environment with `talosctl` and tailnet access. The expected in-place path replaces the upgrade resource. A planned OVH reinstall requires a separate disk-recovery decision. The runbook gives the exact plan checks, apply command and post-reboot verification. [Talos upgrade procedure](docs/OPERATIONS_RUNBOOK.md#talos-version-upgrade)
 
 ### Configuration Updates (no reinstall)
 
