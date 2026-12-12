@@ -525,6 +525,9 @@ Temporary worktrees can use a shell PATH without the checkout's copy of
 versions also omit `closingIssuesReferences` from `gh pr view --json`.
 After merging, check each linked issue directly with
 `gh issue view NUMBER --json state`. Automatic closure can take a moment.
+With GitHub CLI 2.46, read the repository's auto-merge setting using
+`gh api repos/OWNER/REPO --jq .allow_auto_merge` when `gh repo view --json`
+rejects `autoMergeAllowed`.
 
 ### GitHub Actions authorization and diagnostics
 
@@ -590,3 +593,16 @@ Keep the QEMU state directory and cluster name short. Talos builds a Unix
 socket at `<state>/<cluster>/<hostname>.sock`; Linux allows 107 pathname bytes.
 A longer path can leave the guest unreachable during initial configuration.
 The restore fixture uses `$RUNNER_TEMP/dr` and the cluster name `dr`.
+
+### Local etcd benchmark controls
+
+Both the etcd metrics scrape and the Tailscale direct-path probe use curl.
+Exit 28 alone leaves the timed-out request unidentified. For a repeat,
+record the operation and member direction, retain each unanswered probe,
+and report direct replies alongside the number attempted.
+
+When running fio from unpacked Debian 13 amd64 packages, a synchronous
+write test can fail at startup with `libceph-common.so.2` missing. The
+library is in the `ceph` subdirectory of the unpacked dependency tree.
+Set `LD_LIBRARY_PATH` for the fio process to both `usr/lib/x86_64-linux-gnu`
+under that tree and its `ceph` subdirectory.
