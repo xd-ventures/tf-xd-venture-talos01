@@ -500,6 +500,13 @@ The single-node API is unavailable until etcd and the API server recover.
 
 ### Linked worktrees and issue checks
 
+Verify an upstream release tag in the `terraform-talos-cluster` checkout.
+If `git verify-tag` reports a missing `gpg.ssh.allowedSignersFile`, use an
+allowed-signers file containing the trusted release maintainer's public SSH
+signing key. Run `git -c gpg.ssh.allowedSignersFile=/path/to/allowed_signers verify-tag v0.1.1`
+and compare `git rev-parse 'v0.1.1^{commit}'` with the commit in the
+[release notes](https://github.com/xd-ventures/terraform-talos-cluster/releases/tag/v0.1.1).
+
 Linked worktrees share the repository's signing configuration. A separate
 clone can report `Author identity unknown` when the identity is configured
 only in the original checkout. Set the approved author, signing format

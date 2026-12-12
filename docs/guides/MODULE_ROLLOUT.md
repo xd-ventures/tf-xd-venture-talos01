@@ -6,7 +6,7 @@ The persistent cluster and paid test fixtures have different state, credentials 
 |---|---|
 | Repair the current consumer (#449, #363, #302) | Recover the existing Argo CD release binding, verify a no-change plan and run cluster checks. Retire the duplicate guestbook provider and validate optional disk reservation against the running Talos version. Neither change requires a reinstall. |
 | Core and bare-metal adapter (#322, #323, #324, #325, #328) | Start from the module scaffold (#321). Split node provisioning from config generation, then exercise the node map, etcd and subnet tuning, firewall rule classes and topology labels. A mock proves the contract. Byte-for-byte render parity, installed firewall checks and labels on real nodes prove distinct requirements. |
-| Cut over the consumer (#326) | After #322–325, use an immutable signed 0.x tag. Preserve trigger values, rendered bytes, provider addresses, state backend, secrets and writer identity. Require a moves-only pre-merge plan, a successful apply, then clean plan, health and drift. Leave #282 trigger hashing to a planned reinstall. |
+| Consumer cutover ([#326](https://github.com/xd-ventures/tf-xd-venture-talos01/issues/326), complete) | Eleven state addresses moved at `v0.1.0`. Apply, the follow-up plan, cluster health and [scheduled drift](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/runs/47062165110) passed. The consumer then [adopted `v0.1.1`](https://github.com/xd-ventures/tf-xd-venture-talos01/pull/527). Trigger hashing (#282) remains deferred to a planned reinstall. |
 | Support policy and disposable substrate (#327, #329, #336) | Support policy can land with the scaffold. Build isolated project, bucket, OpenStack user, route-scoped OVH key and e2e tailnet in parallel with the module. Exercise secret release behind the protected environment, fixture ACLs, ephemeral keys and cleanup. Production credentials stay in the consumer. |
 | Public Cloud fixtures and cost controls (#330, #331, #337) | Use the #314 boot results, node contract, firewall and isolated credentials. Prove create, reachability and teardown on the single-node and three-control-plane examples. Exercise failure cleanup, TTL sweeping and billing limits. The hourly Metal trial tests Talos on physical hardware via OpenStack. Record the Glance boot, metadata, health and teardown. The dedicated reinstall adapter requires its own live acceptance on disposable dedicated hardware. |
 | Upgrade and etcd gates (#334, #335, #211) | Live-test version-only and same-version schematic upgrades through #331. Verify stable node IDs, quorum, boot transitions and recovery. The persistent node can measure fsync independently. Multi-node health assertions run on fixtures. Persistent rolling-upgrade activation follows #341. |
@@ -27,9 +27,10 @@ The persistent cluster and paid test fixtures have different state, credentials 
 ## Enroll the OVH fixture project
 
 The protected module environment uses the existing Public Cloud project
-`talos-cluster-e2e`. Its GitHub preflight checks that all required fields
-are present. The operator also verifies account scope, state access and
-cleanup before enabling paid runs. [Module credential policy](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/SECURITY.md)
+`talos-cluster-e2e`. Its GitHub preflight checks the required settings and
+budget in each protected environment, then runs the inventory and usage
+checks in read-only mode. Fixture creation, state writes and teardown
+require separate live evidence. [Preflight workflow](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/.github/workflows/e2e-preflight.yml) · [Module credential policy](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/SECURITY.md)
 
 1. In the OVHcloud Console, open **Public Cloud** and click the **Project**
    selector at the top left. Find `talos-cluster-e2e` and click the copy
@@ -72,8 +73,8 @@ Once the isolated tailnet clients and all OVH fields are present, verify
 that the file contains only the 19 names in the module preflight. The
 following command replaces matching environment secrets. Review the
 protected deployment for the exact main revision before approving it.
-A successful presence check precedes the separate live fixture and cleanup
-tests. [Protected preflight and fields](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/.github/workflows/e2e-preflight.yml)
+The preflight exercises read-only access. The protected fixture run supplies
+the state-write and teardown evidence. [Protected preflight and fields](https://github.com/xd-ventures/terraform-talos-cluster/blob/main/.github/workflows/e2e-preflight.yml)
 
 ```sh
 gh secret set --repo xd-ventures/terraform-talos-cluster --env e2e --env-file "$HOME/.config/talos01/e2e.env"
