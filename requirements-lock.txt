@@ -3,7 +3,7 @@
 # Renovate updates this file alongside requirements.txt.
 certifi==2026.11.20
 charset-normalizer==3.5.3
-idna==3.20
+idna==3.22
 oauthlib==4.0.1
 ovh==1.2.0
 PyYAML==6.0.4
