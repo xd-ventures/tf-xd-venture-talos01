@@ -23,7 +23,7 @@ repos:
 
   # OpenTofu / Terraform
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.109.5
+    rev: v1.110.0
     hooks:
       - id: terraform_fmt
         args:
@@ -48,7 +48,7 @@ repos:
         name: shellcheck
         entry: shellcheck
         language: python
-        additional_dependencies: [shellcheck-py==0.10.0.1]
+        additional_dependencies: [shellcheck-py==0.12.0.1]
         types: [shell]
         require_serial: true
         args: ['-x']
