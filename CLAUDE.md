@@ -4,19 +4,20 @@
 
 ## Project Overview
 
-This is an OpenTofu project deploying a production-ready Talos Kubernetes cluster on OVH dedicated servers. Key components:
+This OpenTofu project deploys and operates a single-node Talos Kubernetes cluster on an OVH dedicated server. The production root in `infra/` uses the signed [terraform-talos-cluster](https://github.com/xd-ventures/terraform-talos-cluster) release (`talos-core` and `node-ovh-baremetal`) that the local wrapper `modules/talos-cluster/` pins. Key components:
 - **OS**: Talos Linux (immutable, API-managed)
 - **CNI**: Cilium with eBPF dataplane and Hubble observability
 - **Access**: Tailscale VPN (zero-trust, no public IP exposure)
 - **Storage**: ZFS mirror across NVMe drives
 - **GitOps**: ArgoCD for application deployment
+- **Delivery**: dflook GitOps workflows: plan on pull requests, apply on merge and a daily drift check (ADR-0014)
 
 ## Tech Stack & Tools
 
-- **IaC**: OpenTofu (prefer over Terraform)
+- **IaC**: OpenTofu (prefer over Terraform), exactly the release that `required_version` in `infra/versions.tf` pins. CI runs only that release, and `make tofu-version` checks yours
 - **Scripting**: Python over Bash for complex logic
 - **Style**: Declarative over imperative
-- **Validation**: Always run `tofu validate` and `tflint` before commits
+- **Validation**: Run `pre-commit run --all-files` before commits. It runs the hooks of the required Pre-commit Checks job, including `tofu validate` and `tflint` for every OpenTofu directory. Run OpenTofu with `-chdir=infra`: the repository root has no configuration, so a bare `tofu validate` there checks nothing
 
 ## GitHub CLI Commands
 
@@ -76,6 +77,7 @@ Fixes #42
 - Key change 2
 
 ## Testing
+- [x] `pre-commit run --all-files` passes
 - [x] `tofu validate` passes
 - [x] `tflint` passes
 EOF
@@ -108,7 +110,7 @@ ADRs live in `docs/adr/` and document significant architectural decisions.
 ADRs are **append-only records** — never modify the original content. The only allowed change is adding a note at the top indicating the ADR is superseded:
 
 ```markdown
-> **Note**: This ADR is superseded by [ADR-0015](0015-new-decision.md).
+> **Note**: This ADR is superseded by [ADR-NNNN](NNNN-new-decision.md).
 > See also: #<ticket-number> for context.
 ```
 
@@ -136,8 +138,9 @@ When analysis of a change, issue, or task reveals the need for **multiple ticket
 
 Follow the existing pattern in `docs/adr/`:
 - Sequential numbering: `0013-short-description.md`
-- Sections: Context, Decision, Consequences, Status
+- Sections as in [docs/adr/README.md](docs/adr/README.md#adr-format): Status, Date, Context, Considered Options, Decision, Consequences. Existing ADRs end with References
 - Reference related issues and PRs
+- Add the ADR to the index in `docs/adr/README.md`
 
 ## PR Review Comment Policy
 
@@ -166,8 +169,8 @@ For each comment, choose exactly one response:
 ## Code Quality Checklist
 
 Before creating a PR:
-- [ ] `tofu validate` passes
-- [ ] `tflint` passes (static analysis)
+- [ ] `pre-commit run --all-files` passes (OpenTofu fmt, validate and TFLint for `infra/`, `infra/clusters/vm-e2e/` and `modules/*`, plus ShellCheck, license headers, template YAML and unit tests). Its gitleaks hook detects nothing yet: `.gitleaks.toml` has no rules and does not extend gitleaks' defaults, and the hook scans only staged changes (#548)
+- [ ] `make validate` passes after `tofu -chdir=infra init -backend=false`
 - [ ] Commits follow format (`feat:`, `fix:`, etc.)
 - [ ] Branch includes issue number if applicable
 - [ ] PR description includes `Fixes #<number>` if addressing an issue
@@ -193,8 +196,10 @@ All identifiers use `snake_case`. The existing codebase follows these patterns �
 
 | Pattern | When | Examples |
 |---------|------|---------|
-| `this` | Singleton resources (only one instance ever) | `talos_machine_secrets.this`, `talos_machine_bootstrap.this` |
-| Descriptive | Resource has a distinguishing role/purpose | `ovh_dedicated_server.talos01`, `talos_machine_configuration.controlplane`, `shodan_alert.server` |
+| `this` | Singleton resources (only one instance ever) | `talos_machine_secrets.this`, `talos_machine_bootstrap.this` (`modules/talos-cluster-vm/talos.tf`) |
+| Descriptive | Resource has a distinguishing role/purpose | `helm_release.argocd`, `shodan_alert.server`, `ovh_cloud_project_user.talos_backup`, `data.talos_machine_configuration.cp` |
+
+The production cluster's OVH server, Talos configuration and bootstrap, Tailscale keys and firewall are declared in the external module. Their state addresses start with `module.talos.module.node.` and `module.talos.module.core.`, for example `module.talos.module.node.ovh_dedicated_server.this`.
 
 #### Variables
 
@@ -231,14 +236,33 @@ When a server is unreachable over the network, use [ovh-ikvm-mcp](https://github
 ### Start the server
 
 ```bash
-# Docker (recommended)
-docker run --rm -e OVH_ENDPOINT=eu -e OVH_APPLICATION_KEY=... -e OVH_APPLICATION_SECRET=... -e OVH_CONSUMER_KEY=... -p 3001:3001 ghcr.io/xd-ventures/ovh-ikvm-mcp:latest
-
-# Or local Bun
-cd ~/ovh-ikvm-mcp
+# Docker (recommended). The image refuses to start without MCP_AUTH_TOKEN. Publish on loopback only.
+# Run this block from this repository: a local-scope MCP entry applies only to the project it was added in.
 export OVH_ENDPOINT="eu" OVH_APPLICATION_KEY="..." OVH_APPLICATION_SECRET="..." OVH_CONSUMER_KEY="..."
-bun start   # listens on http://localhost:3001/mcp
+export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+# The checked-in .mcp.json sends no token. This local-scope entry (private, in ~/.claude.json)
+# overrides it and sends the header. Add it before docker run, which stays in the foreground.
+# Each run makes a new token and claude mcp add refuses an existing name, so remove the previous
+# entry first. claude mcp list then warns about conflicting scopes: keep .mcp.json.
+claude mcp remove ikvm -s local 2>/dev/null || true
+claude mcp add --transport http ikvm http://127.0.0.1:3001/mcp --header "Authorization: Bearer $MCP_AUTH_TOKEN"
+docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  -e OVH_ENDPOINT -e OVH_APPLICATION_KEY -e OVH_APPLICATION_SECRET -e OVH_CONSUMER_KEY \
+  -e MCP_AUTH_TOKEN -p 127.0.0.1:3001:3001 ghcr.io/xd-ventures/ovh-ikvm-mcp:latest
+
+# Or local Bun. It binds 127.0.0.1 and needs a token only if MCP_AUTH_TOKEN is set in its shell.
+# Upstream asks for one when other users share the host; then register the header as above.
+git clone https://github.com/xd-ventures/ovh-ikvm-mcp.git ~/ovh-ikvm-mcp
+(cd ~/ovh-ikvm-mcp && bun install --frozen-lockfile --ignore-scripts)
+export OVH_ENDPOINT="eu" OVH_APPLICATION_KEY="..." OVH_APPLICATION_SECRET="..." OVH_CONSUMER_KEY="..."
+(cd ~/ovh-ikvm-mcp && bun start)   # listens on http://127.0.0.1:3001/mcp
+# The checked-in .mcp.json uses http://localhost:3001/mcp. If localhost resolves to ::1
+# first and the client does not connect, register the IPv4 loopback address locally,
+# from this repository:
+claude mcp add --transport http ikvm http://127.0.0.1:3001/mcp
 ```
+
+The [upstream README](https://github.com/xd-ventures/ovh-ikvm-mcp#readme) has the current options.
 
 ### MCP tools
 
@@ -252,37 +276,82 @@ Use this when the server is stuck during boot, shows a kernel panic, has network
 ## Key Files
 
 ```
-main.tf          # OVH server + reinstall task
-talos.tf         # Talos configuration and bootstrap
-tailscale.tf     # Tailscale provider and auth key
-firewall.tf      # Network firewall rules
-argocd.tf        # ArgoCD deployment
-variables.tf     # Input variables
-outputs.tf       # Output values
+infra/                          # Production consumer root; run OpenTofu with -chdir=infra
+├── main.tf                     # module "talos" (../modules/talos-cluster) + moved{} blocks from the old flat root
+├── versions.tf                 # Exact OpenTofu pin (required_version), required_providers, provider configuration
+├── backend.tf                  # S3 state on OVH Object Storage with native locking (use_lockfile)
+├── backend.tfvars.example      # Template for the gitignored backend.tfvars
+├── terraform.tfvars.example    # Template for the gitignored terraform.tfvars (CI writes both from secrets)
+├── variables.tf                # Consumer inputs (the operator tfvars contract)
+├── outputs.tf                  # Re-exported module outputs + ArgoCD, Shodan and backup-secret outputs
+├── argocd.tf                   # Argo CD Helm release and Kubernetes/Helm provider credentials
+├── backup.tf                   # etcd backup bucket (object lock, lifecycle) and its delete-less S3 user
+├── shodan.tf                   # Shodan alert for the server's public IPv4
+├── .terraform.lock.hcl         # Provider lock file (the only committed one)
+└── clusters/vm-e2e/            # Disposable OVH Public Cloud VM test cluster, local gitignored state
+modules/
+├── talos-cluster/              # Wrapper around the signed terraform-talos-cluster release
+│   ├── main.tf                 # module "core" (talos-core) + module "node" (node-ovh-baremetal)
+│   ├── talos.tf                # Consumer-owned ZFS, EPHEMERAL and backup patches and manifests, legacy trigger
+│   ├── moved.tf                # State moves into module.core / module.node
+│   ├── variables.tf            # Mirrors infra/variables.tf
+│   ├── outputs.tf              # Legacy output contract re-exported by infra/outputs.tf
+│   └── templates/              # zfs-pool-job and talos-backup manifests
+└── talos-cluster-vm/           # In-repo multi-node OpenStack VM module (used by infra/clusters/vm-e2e)
+gitops/                         # Argo CD app-of-apps: bootstrap/root-app.yaml, apps/, manifests/storage/
+scripts/                        # cluster_checks.py + checks/ (TAP suites), OVH rescue/IPMI helpers,
+                                # backup/restore drills, SBOM tooling, opentofu_version.py (prints
+                                # the OpenTofu pin), tests/ (unit tests)
+docs/                           # ARCHITECTURE, OPERATIONS_RUNBOOK, DISASTER_RECOVERY, SECRET_ROTATION,
+                                # TESTING_STRATEGY, adr/, guides/, incidents/
+.github/workflows/              # pr-validation (required checks), tofu-plan/-apply/-drift (dflook GitOps),
+                                # cluster-checks, offsite-backup, sbom, codeql, scorecard, vm-cilium, recovery-fixture
+.github/actions/setup-pinned-opentofu/  # Checks and installs the pinned OpenTofu for every CI job that runs it
+Makefile                        # Repo-root targets (tofu -chdir=infra, cluster checks, pre-commit)
+.pre-commit-config.yaml         # Hooks run locally and by the "Pre-commit Checks" job
+.tflint.hcl                     # TFLint: terraform ruleset, recommended preset
+.mcp.json                       # Registers the ikvm MCP server (http://localhost:3001/mcp)
+renovate.json                   # Renovate dependency updates, including OpenTofu upgrade PRs
 ```
+
+The OVH server and reinstall task, Talos machine configuration and bootstrap, Tailscale auth keys and firewall rules are defined in the external module, not in this repository: see `talos-core` and `node-ovh-baremetal` in [terraform-talos-cluster](https://github.com/xd-ventures/terraform-talos-cluster), at the release `modules/talos-cluster/main.tf` pins.
 
 ## Quick Commands
 
-```bash
-# Pre-commit
-pre-commit install          # First-time setup
-pre-commit run --all-files  # Run all checks
+Run these from the repository root. OpenTofu commands target `infra/` through `-chdir`: the root has no configuration, so a bare `tofu validate` or `tflint` there succeeds without checking anything. Use exactly the OpenTofu release pinned in `infra/versions.tf`. OpenTofu 1.12 and later do not enforce that pin themselves ([OpenTofu version](docs/guides/GITOPS_SETUP.md#opentofu-version)).
 
-# Initialize
-tofu init
+```bash
+# OpenTofu version
+python3 scripts/opentofu_version.py   # Print the pinned release
+make tofu-version                     # Fail unless the installed tofu is that release
+
+# Pre-commit (the hooks behind the required "Pre-commit Checks" job)
+pre-commit install          # First-time setup
+pre-commit run --all-files  # Run all checks; use a feature branch (no-commit-to-branch fails on main)
+
+# Initialize (no backend credentials needed)
+tofu -chdir=infra init -backend=false
 
 # Validate
-tofu validate && tflint
+make validate               # make tofu-version, then tofu -chdir=infra validate && tflint --chdir=infra
+tofu fmt -check -recursive
+python3 -m unittest discover -s scripts/tests
 
-# Plan and apply
-tofu plan
-tofu apply
+# Plan and apply: open a PR. Tofu Plan posts the plan as a PR comment, and merging
+# a change to *.tf, templates or the lock file runs Tofu Apply with that plan
+# (docs/guides/GITOPS_SETUP.md). Operator-run applies such as Talos upgrades use a
+# saved plan: docs/OPERATIONS_RUNBOOK.md#talos-version-upgrade
+
+# Operator backend (credentials required; backend.tfvars is gitignored)
+cp infra/backend.tfvars.example infra/backend.tfvars   # then fill in bucket, region and endpoint
+export AWS_ACCESS_KEY_ID="..." AWS_SECRET_ACCESS_KEY="..."
+tofu -chdir=infra init -backend-config=backend.tfvars   # path is relative to infra/
 
 # Get kubeconfig
-tofu output -raw kubeconfig > kubeconfig
+make kubeconfig
 export KUBECONFIG=$PWD/kubeconfig
 
 # Get talosconfig
-tofu output -raw talosconfig > talosconfig
+make talosconfig
 export TALOSCONFIG=$PWD/talosconfig
 ```
