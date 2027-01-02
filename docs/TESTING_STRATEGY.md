@@ -306,7 +306,7 @@ Current CI coverage:
 | `tofu-drift.yml` | Daily cron + manual (gated) | Drift detection; opens/closes a `drift` issue (ADR-0014) |
 | `cluster-checks.yml` | Daily cron + manual | Live cluster validation (smoke suite) against production |
 | `codeql.yml` | Push/PR to main + weekly cron | Static analysis (Python, Actions) |
-| `sbom.yml` | Push to main + releases | SBOM generation + Trivy vulnerability scan |
+| `sbom.yml` | Push to main + releases, and PRs that change the OpenTofu pin | SBOM generation + Trivy vulnerability scan |
 | `scorecard.yml` | Weekly + push to main | OpenSSF Scorecard supply-chain posture |
 
 GitOps workflow setup (secrets, the `GITOPS_ENABLED` switch, caveats):
@@ -339,8 +339,8 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
 
-      - name: Setup OpenTofu
-        uses: opentofu/setup-opentofu@v1
+      - name: Set up the pinned OpenTofu
+        uses: ./.github/actions/setup-pinned-opentofu
 
       - name: Deploy and Test
         env:

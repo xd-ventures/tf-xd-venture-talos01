@@ -350,6 +350,7 @@ When working with bare metal infrastructure, apply cloud-native principles:
 
 ### Tools & Languages
 - **IaC**: Prefer OpenTofu over Terraform
+- **OpenTofu version**: Use exactly the release that `required_version` in `infra/versions.tf` pins. `python3 scripts/opentofu_version.py` prints it and `make tofu-version` checks it. CI runs only that release (#547)
 - **Scripting**: Prefer Python over Bash for complex logic
 - **Approach**: Prefer declarative over imperative when possible
 - **Ecosystem**: Favor open source solutions

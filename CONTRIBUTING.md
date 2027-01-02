@@ -6,7 +6,7 @@ Contributions are welcome! This is a solo hobby project, so PR reviews may take 
 
 ### Prerequisites
 
-- [OpenTofu](https://opentofu.org/) >= 1.10.0
+- [OpenTofu](https://opentofu.org/): the exact release pinned in `infra/versions.tf`. `python3 scripts/opentofu_version.py` prints it ([OpenTofu version](docs/guides/GITOPS_SETUP.md#opentofu-version)).
 - [pre-commit](https://pre-commit.com/)
 - [TFLint](https://github.com/terraform-linters/tflint)
 
@@ -16,6 +16,9 @@ Contributions are welcome! This is a solo hobby project, so PR reviews may take 
 # Install pre-commit hooks (runs automatically on every commit)
 pip install pre-commit
 pre-commit install
+
+# Check that tofu is the release infra/versions.tf pins
+make tofu-version
 
 # Initialize OpenTofu (no backend credentials needed for development)
 tofu -chdir=infra init -backend=false

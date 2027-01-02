@@ -8,6 +8,10 @@ on:
       - modules/talos-cluster-vm/templates/cilium-install.yaml.tftpl
       - modules/talos-cluster-vm/variables.tf
       - .github/workflows/vm-cilium.yml
+      # An OpenTofu upgrade (#547) also re-renders the fixture with tofu console.
+      - infra/versions.tf
+      - .github/actions/setup-pinned-opentofu/action.yml
+      - scripts/opentofu_version.py
 permissions:
   contents: read
 
@@ -19,9 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
-        with:
-          tofu_wrapper: false
+      - name: Set up the pinned OpenTofu
+        uses: ./.github/actions/setup-pinned-opentofu
       - name: Configure a disposable Kubernetes node for Cilium
         run: |
           cat > "$RUNNER_TEMP/kind.yaml" <<'YAML'

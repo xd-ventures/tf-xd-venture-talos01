@@ -33,6 +33,7 @@ From the repository root, save the plan in a private directory on encrypted or m
 ```bash
 umask 077
 : "${RECOVERY_DIR:?set to an absolute, operator-private directory}"
+make tofu-version
 tofu -chdir=infra plan \
   -replace='module.talos.module.node.terraform_data.reinstall' \
   -out="$RECOVERY_DIR/reinstall.tfplan"
@@ -140,6 +141,7 @@ task ran but Terraform crashed before recording it).
 ```bash
 umask 077
 : "${RECOVERY_DIR:?set to an absolute, operator-private directory}"
+make tofu-version
 tofu -chdir=infra state pull > "$RECOVERY_DIR/before-recovery.tfstate"
 tofu -chdir=infra state list
 tofu -chdir=infra state show 'module.talos.module.node.ovh_dedicated_server_reinstall_task.this'
@@ -204,6 +206,7 @@ End-to-end procedure to recover from a completely non-functional state.
 - Tailscale OAuth client credentials
 - Access to the Terraform state backend (or local state)
 - The current `terraform.tfvars` configuration
+- The OpenTofu release pinned in the recovered repository's `infra/versions.tf` (`make tofu-version` checks it)
 
 ### Steps
 

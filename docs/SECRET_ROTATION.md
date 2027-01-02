@@ -13,6 +13,8 @@ This document describes how to rotate each credential used by the project.
 | Talos PKI (machine secrets) | Destructive — requires cluster reinstall | Critical — cluster identity |
 | GitOps S3 credentials (GitHub) | Script — `scripts/rotate-s3-credentials.py` | High — state read/write |
 
+Run the OpenTofu commands below from `infra/`, with the release that `infra/versions.tf` pins. `make -C .. tofu-version` checks it. [OpenTofu version](guides/GITOPS_SETUP.md#opentofu-version)
+
 ---
 
 ## OVH API Credentials

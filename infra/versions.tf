@@ -7,8 +7,14 @@
 # inherited by the module (default, unaliased).
 
 terraform {
-  # >= 1.10 required for native S3 state locking (use_lockfile in backend.tf)
-  required_version = ">= 1.10.0"
+  # The one OpenTofu release that every CI job and local run uses (#547).
+  # dflook's plan, apply and drift actions read this value, and the other
+  # workflows install it through .github/actions/setup-pinned-opentofu.
+  # Keep it an exact version: with a range, dflook takes the newest
+  # matching release without a pull request. Renovate proposes upgrades, and
+  # the upgrade PR's Tofu Plan runs with the new release before merge.
+  # Must stay >= 1.10 for native S3 state locking (use_lockfile in backend.tf).
+  required_version = "1.13.14"
 
   required_providers {
     ovh = {

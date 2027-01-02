@@ -119,6 +119,26 @@
       "prBodyNotes": [
         "For a persistent-cluster installer update, verify that both the install and cleanup Jobs run with the new digest. Cilium pods may roll briefly on the single node during reconciliation (#289)."
       ]
+    },
+    {
+      "description": "infra/versions.tf pins the exact OpenTofu release that every CI job runs (#547). The terraform manager reads required_version as hashicorp/terraform, so look it up in the opentofu/opentofu releases instead. Keep depName unchanged: overrideDepName makes the branch update fail. Never automerge: the pull request's checks must pass with the new release first. Keep this rule last, because a later matching rule would override it",
+      "matchManagers": [
+        "terraform"
+      ],
+      "matchDepTypes": [
+        "required_version"
+      ],
+      "matchFileNames": [
+        "infra/versions.tf"
+      ],
+      "overridePackageName": "opentofu/opentofu",
+      "commitMessageTopic": "OpenTofu",
+      "minimumReleaseAge": "3 days",
+      "enabled": true,
+      "automerge": false,
+      "prBodyNotes": [
+        "This changes the OpenTofu release that every CI job runs, including the production plan, apply and drift check (#547). Renovate lists the dependency as `hashicorp/terraform` because it reads `required_version`, but the versions come from [OpenTofu's releases](https://github.com/opentofu/opentofu/releases). Merge only after every check on this pull request passes and the plan shows no unexpected changes. **Tofu Plan**, **SBOM Generation** and **VM Cilium bootstrap** run the new release too, and none of them is a required check. After the merge, merge or rebase main into other open pull requests that change infrastructure and push them, so that their Tofu Plan runs with the new release: re-running an old Tofu Plan run reuses its old merge commit and release. Install the same release locally. If this release was rolled back, close this pull request without merging it. See [OpenTofu version](https://github.com/xd-ventures/tf-xd-venture-talos01/blob/main/docs/guides/GITOPS_SETUP.md#opentofu-version)."
+      ]
     }
   ],
   "argocd": {

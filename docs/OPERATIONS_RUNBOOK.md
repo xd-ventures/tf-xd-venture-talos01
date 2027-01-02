@@ -51,11 +51,12 @@ The persistent server uses `upgrade_mode = "upgrade"`. Talos version and schemat
 
 ### Apply the upgrade
 
-In the authorized operator environment, set `TALOSCONFIG` to an absolute path, verify tailnet connectivity, and use the Talos CLI version appropriate for the cluster. Update `talos_version` or `talos_extensions` in the protected `infra/terraform.tfvars` and keep the GitOps secret synchronized. The ordinary CI apply runner joins the tailnet but lacks the CLI and talosconfig needed by the upgrade provisioner. Coordinate one state writer for the maintenance window. [GitOps setup](guides/GITOPS_SETUP.md#caveats)
+In the authorized operator environment, set `TALOSCONFIG` to an absolute path, verify tailnet connectivity, and use the Talos CLI version appropriate for the cluster and the OpenTofu release that `infra/versions.tf` pins (`make tofu-version` checks it). Update `talos_version` or `talos_extensions` in the protected `infra/terraform.tfvars` and keep the GitOps secret synchronized. The ordinary CI apply runner joins the tailnet but lacks the CLI and talosconfig needed by the upgrade provisioner. Coordinate one state writer for the maintenance window. [GitOps setup](guides/GITOPS_SETUP.md#caveats)
 
 ```bash
 umask 077
 : "${UPGRADE_DIR:?set to an absolute, operator-private directory}"
+make tofu-version
 tofu -chdir=infra validate
 tflint --chdir=infra
 tofu -chdir=infra plan -out="$UPGRADE_DIR/upgrade.tfplan"

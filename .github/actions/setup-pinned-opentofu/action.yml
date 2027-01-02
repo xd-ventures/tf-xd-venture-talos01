@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Maciej Sawicki
+
+# Installs the one OpenTofu release this repository uses (#547). The version
+# is set only by `required_version` in infra/versions.tf, which dflook's plan,
+# apply and drift actions read as well. A Renovate update of that line
+# therefore changes every CI job at once, and its pull request runs Tofu Plan
+# and the pre-commit validation with the new release before merge.
+#
+# The plan, apply and drift jobs call this action before dflook: dflook only
+# selects published, stable GitHub releases and silently uses another version
+# when the pin is not one of them, so the check below fails the job instead.
+#
+# Requires the repository checkout in $GITHUB_WORKSPACE, python3 and gh.
+name: Set up the pinned OpenTofu
+description: Check and install the exact OpenTofu release that infra/versions.tf pins.
+outputs:
+  version:
+    description: The pinned OpenTofu version.
+    value: ${{ steps.pin.outputs.version }}
+runs:
+  using: composite
+  steps:
+    # Keep the assignment separate from echo: `echo "version=$(...)"` hides a
+    # failing script, and an empty tofu_version installs the latest release.
+    - name: Read the pinned OpenTofu version
+      id: pin
+      shell: bash
+      run: |
+        version="$(python3 "$GITHUB_WORKSPACE/scripts/opentofu_version.py")"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Check that the pin is a published stable release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.pin.outputs.version }}
+      # gh exits non-zero on a 404, which is what a mistyped or unreleased
+      # pin returns, so annotate that case as well.
+      run: |
+        if ! state="$(gh api "repos/opentofu/opentofu/releases/tags/v$VERSION" --jq '[.draft, .prerelease] | map(tostring) | join(" ")')"; then
+          echo "::error file=infra/versions.tf::Could not confirm that OpenTofu v$VERSION is a published release (see the gh error above)"
+          exit 1
+        fi
+        if [ "$state" != "false false" ]; then
+          echo "::error file=infra/versions.tf::OpenTofu v$VERSION is not a published stable release (draft, prerelease: $state)"
+          exit 1
+        fi
+
+    - name: Install OpenTofu
+      uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+      with:
+        tofu_version: ${{ steps.pin.outputs.version }}
+        tofu_wrapper: false
+
+    - name: Confirm the installed OpenTofu version
+      shell: bash
+      env:
+        VERSION: ${{ steps.pin.outputs.version }}
+      run: |
+        installed="$(tofu version -json | python3 -c 'import json, sys; print(json.load(sys.stdin)["terraform_version"])')"
+        if [ "$installed" != "$VERSION" ]; then
+          echo "::error file=infra/versions.tf::setup-opentofu installed $installed, but infra/versions.tf pins $VERSION"
+          exit 1
+        fi
+        echo "OpenTofu $installed, as pinned in infra/versions.tf"

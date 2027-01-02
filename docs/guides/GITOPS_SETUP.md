@@ -18,6 +18,81 @@ apply-on-merge, and scheduled drift detection via
 (`cancel-in-progress: false`) so state-mutating operations are serialized at
 the CI level — belt-and-braces on top of the native S3 lock.
 
+## OpenTofu version
+
+`required_version` in [`infra/versions.tf`](../../infra/versions.tf) pins one
+exact OpenTofu release, and every CI job runs that release (#547):
+
+- dflook's plan, apply and drift actions read the pin themselves. Given a
+  range, they take the newest matching release without a pull request, so the
+  value must stay a bare `X.Y.Z`.
+- Every job that runs OpenTofu calls
+  [`setup-pinned-opentofu`](../../.github/actions/setup-pinned-opentofu/action.yml).
+  It reads the pin with `scripts/opentofu_version.py` and fails unless the pin
+  is a published, stable OpenTofu release. It then installs that release and
+  confirms the installed version. Without this check, dflook would quietly
+  use another version for a pin it cannot find.
+- `scripts/tests/test_opentofu_version.py` guards this setup. It fails when
+  a committed file adds a second version source, when a workflow or local
+  action installs or selects OpenTofu another way, when a job can run OpenTofu
+  before the action or skip it, when a workflow that uses the action stops
+  running on pull requests that change the pin, or when the Renovate rule
+  below stops matching the pin, stops looking it up in OpenTofu's releases,
+  is disabled, may automerge, drops its three-day wait or stops being the last
+  package rule.
+
+### Upgrading
+
+Renovate opens an "update opentofu" pull request that changes only
+`required_version`. It waits three days after a release and never merges on
+its own. These checks run the new release on that pull request:
+
+- **Pre-commit Checks** validates every root and module.
+- **Tofu Plan** plans production.
+- **SBOM Generation** runs `tofu test`, and **VM Cilium bootstrap** runs
+  `tofu console`.
+
+Of these, the ruleset requires only Pre-commit Checks. Merge only after every
+check passes and the plan shows no unexpected changes.
+
+After the merge, Tofu Apply and the next drift check run the new release. If
+the plan is empty, Tofu Apply changes nothing. Otherwise it applies only the
+plan reviewed on the pull request.
+
+Other open pull requests that change infrastructure were planned with the
+previous release. Before merging one, bring it up to date with main and push:
+`git merge origin/main` followed by `git push`, or a rebase onto `origin/main`
+followed by `git push --force-with-lease`. The new push runs Tofu Plan on a
+fresh merge commit with the new release. Re-running the old Tofu Plan run is
+not enough, because a re-run checks out the same merge commit and therefore
+the old pin. Tofu Apply refuses a plan that no longer matches the one on the
+pull request. Renovate rebases its own pull requests on its next run after
+main moves.
+
+To roll back, revert the pull request and check the next plan, then bring the
+other open infrastructure pull requests up to date with main again. Renovate
+proposes the same release again after the revert, because a merged pull
+request does not stop it. Close that pull request without merging, and
+Renovate skips the release until a newer one appears.
+
+### Local runs
+
+Use exactly the pinned release: `python3 scripts/opentofu_version.py` prints
+it, and `make tofu-version` checks the installed `tofu`. OpenTofu 1.11 and
+older refuse `init`, `validate`, `plan` and `apply` in `infra/` with
+"Unsupported OpenTofu Core version" unless they are the pinned release.
+OpenTofu 1.12 and later no longer enforce `required_version` from `.tf` files,
+so:
+
+- `make init`, `make validate`, `make plan` and `make apply` run
+  `make tofu-version` first.
+- Before running `tofu` directly, run `make tofu-version` from the repository
+  root, or `make -C .. tofu-version` from `infra/`.
+- The pre-commit `terraform_validate` hook runs the first `tofu` on `PATH`.
+- `make kubeconfig` and `make talosconfig` skip the check. Use the pinned
+  release for them too: a release whose S3 backend differs from the one that
+  ran `tofu init` stops with "Backend initialization required".
+
 ## Enabling (operator checklist)
 
 The workflows are **inert until you flip the switch**: every job is gated on
