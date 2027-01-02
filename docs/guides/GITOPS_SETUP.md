@@ -60,14 +60,14 @@ the plan is empty, Tofu Apply changes nothing. Otherwise it applies only the
 plan reviewed on the pull request.
 
 Other open pull requests that change infrastructure were planned with the
-previous release. Before merging one, bring it up to date with main and push:
-`git merge origin/main` followed by `git push`, or a rebase onto `origin/main`
-followed by `git push --force-with-lease`. The new push runs Tofu Plan on a
-fresh merge commit with the new release. Re-running the old Tofu Plan run is
-not enough, because a re-run checks out the same merge commit and therefore
-the old pin. Tofu Apply refuses a plan that no longer matches the one on the
-pull request. Renovate rebases its own pull requests on its next run after
-main moves.
+previous release. Before merging one, fetch main, bring the branch up to date
+and push: `git fetch origin`, then `git merge origin/main` and `git push`, or
+`git rebase origin/main` and `git push --force-with-lease`. The new push runs
+Tofu Plan on a fresh merge commit with the new release. Re-running the old
+Tofu Plan run is not enough, because a re-run checks out the same merge commit
+and therefore the old pin. Tofu Apply refuses a plan that no longer matches
+the one on the pull request. Renovate rebases its own pull requests on its
+next run after main moves.
 
 To roll back, revert the pull request and check the next plan, then bring the
 other open infrastructure pull requests up to date with main again. Renovate

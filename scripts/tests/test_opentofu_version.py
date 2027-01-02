@@ -47,7 +47,9 @@ STEP_CONDITIONS = {
 # dflook v3.1.3 reads these before the environment when required_version is
 # not a published release. Some of them select HashiCorp Terraform.
 DFLOOK_VERSION_FILES = (".tfswitchrc", ".opentofu-version", ".terraform-version", ".tool-versions")
-# Ways to install or select OpenTofu other than the pinned action.
+# Ways to install or select OpenTofu other than the pinned action. Version
+# managers such as asdf and mise, and HashiCorp's release site, are rejected
+# even for other tools, because they can select OpenTofu or Terraform too.
 OTHER_INSTALLERS = re.compile(
     r"(?im)^\s*tofu_version(_file)?\s*:|get\.opentofu\.org|install-opentofu\.sh"
     r"|github\.com/opentofu/opentofu/releases/download|ghcr\.io/opentofu/|releases\.hashicorp\.com"
@@ -159,15 +161,16 @@ OTHER_ACTIONS = [a for a in local_actions() if a != SETUP_ACTION]
 
 
 def opentofu_scripts():
-    """Repository scripts that run tofu, directly or through an import.
+    """Repository scripts that run tofu: shell scripts, and Python directly or through an import.
 
     scripts/checks is left out: it reads `tofu output` only when infra/ is
     initialized, which cluster-checks never does, and falls back to CHECK_*.
     """
-    direct = {p.stem for p in SCRIPTS.glob("*.py") if '"tofu"' in p.read_text(encoding="utf-8")}
-    imports = re.compile(r"\b(from|import)\s+(" + "|".join(sorted(direct)) + r")\b")
+    direct = {p.stem for p in SCRIPTS.glob("*.py") if re.search(r"[\"']tofu[\"']", p.read_text(encoding="utf-8"))}
+    imports = re.compile(r"\b(from|import)\s+(" + ("|".join(sorted(direct)) or "(?!)") + r")\b")
     users = {p for p in list(SCRIPTS.glob("*.py")) + list(SCRIPTS.glob("tests/*.py"))
              if p.stem in direct or imports.search(p.read_text(encoding="utf-8"))}
+    users |= {p for p in SCRIPTS.glob("*.sh") if RUNS_OPENTOFU.search(YAML_COMMENT.sub("", p.read_text(encoding="utf-8")))}
     return sorted(p.relative_to(REPO).as_posix() for p in users)
 
 
@@ -201,12 +204,16 @@ def uses_problem(uses):
         return None
     if ref.startswith("./"):
         action = local_action(uses)
-        runs = (load_yaml(action).get("runs") or {}) if action else {}
+        # Without an action file, GitHub runs the directory's Dockerfile.
+        runs = (load_yaml(action).get("runs") or {}) if action else {"image": "Dockerfile"}
         if runs.get("using") == "composite":
             return None  # Its steps are checked like a workflow's.
         image = str(runs.get("image", ""))
-        dockerfile = action.parent / image if action and image and not image.startswith("docker://") else None
-        text = dockerfile.read_text(encoding="utf-8") if dockerfile and dockerfile.is_file() else image or ref
+        dockerfile = REPO / uses.split("@")[0] / image if image and not image.startswith("docker://") else None
+        if dockerfile and dockerfile.is_file():
+            text = dockerfile.read_text(encoding="utf-8")
+        else:
+            text = image if action and image else ref
         return "a local action that brings its own OpenTofu" if re.search(r"(?i)tofu|terraform", text) else None
     if ("tofu" in ref and not ref.startswith("dflook/tofu-")) or (ref.startswith("docker://") and "terraform" in ref):
         return "another OpenTofu action or image"
@@ -328,10 +335,12 @@ class RepositoryUsesOnePin(unittest.TestCase):
         for path in WORKFLOWS + OTHER_ACTIONS:
             for name, job in jobs(path).items():
                 for step in job.get("steps") or []:
-                    if step.get("uses") == SETUP_ACTION_REF:
-                        with self.subTest(file=label(path), job=name):
+                    # The action itself, or a local action that runs it first.
+                    if step_kind({k: v for k, v in step.items() if k not in ("if", "continue-on-error")}) == "setup":
+                        with self.subTest(file=label(path), job=name, step=step.get("name") or step.get("uses")):
                             self.assertFalse({"if", "continue-on-error"} & step.keys(),
-                                             f"{SETUP_ACTION_REF} must always run and fail the job")
+                                             f"{SETUP_ACTION_REF}, and any local action that runs it, "
+                                             "must always run and fail the job")
                 if path not in WORKFLOWS:
                     continue  # Local actions are checked where a workflow uses them.
                 kinds = [step_kind(s) for s in job.get("steps") or []]
@@ -343,21 +352,24 @@ class RepositoryUsesOnePin(unittest.TestCase):
                                   f"call {SETUP_ACTION_REF} before the first step that runs OpenTofu, "
                                   "or reword a step that only mentions tofu in its text")
         self.assertLessEqual({"pr-validation.yml", "sbom.yml", "tofu-apply.yml", "tofu-drift.yml",
-                              "tofu-plan.yml", "vm-cilium.yml"}, users)
+                              "tofu-plan.yml", "vm-cilium.yml"}, users,
+                             "a workflow no longer counts as running OpenTofu; if it now runs OpenTofu "
+                             "through a script, make opentofu_scripts() find that script")
 
     def test_dflook_reads_the_pin_from_infra(self):
         # dflook takes its version from required_version in the module at
         # `path`, and falls back silently when the pin is not a release.
         users = []
-        for path in WORKFLOWS:
+        for path in WORKFLOWS + OTHER_ACTIONS:
             steps = [s for job in jobs(path).values() for s in job.get("steps") or []
                      if s.get("uses", "").startswith("dflook/")]
-            if steps:
+            if steps and path in WORKFLOWS:
                 users.append(path.name)
             for step in steps:
-                with self.subTest(workflow=path.name, uses=step["uses"]):
+                with self.subTest(file=label(path), uses=step["uses"]):
                     self.assertTrue(step["uses"].startswith("dflook/tofu-"), "use dflook's OpenTofu actions")
                     self.assertEqual((step.get("with") or {}).get("path"), "infra")
+        # Add a workflow here when it starts using dflook, after checking its path.
         self.assertEqual(users, ["tofu-apply.yml", "tofu-drift.yml", "tofu-plan.yml"])
 
     def test_upgrade_pull_requests_run_every_opentofu_job(self):
@@ -381,6 +393,7 @@ class RepositoryUsesOnePin(unittest.TestCase):
                     self.assertNotIn("paths-ignore", trigger)
                     paths = trigger.get("paths", list(PIN_FILES))
                     self.assertEqual([p for p in paths if str(p).startswith("!")], [])
+                    # List the pin files literally: a glob that covers them is not checked.
                     for name in PIN_FILES:
                         self.assertIn(name, paths)
                     if caller in ("pr-validation.yml", "tofu-plan.yml"):
@@ -426,7 +439,8 @@ class RepositoryUsesOnePin(unittest.TestCase):
         self.assertEqual(len(matching), 1)
         rule = rules[matching[0]]
         # Renovate applies every matching rule in order, so a later rule could
-        # group, automerge or disable the update. Add new rules above this one.
+        # override the settings below, such as enabled and automerge. Add new
+        # rules above this one.
         self.assertEqual(matching[0], len(rules) - 1, "keep the OpenTofu rule last in packageRules")
         # Renovate applies overridePackageName before the lookup, when matchers
         # such as matchUpdateTypes cannot match yet. Keep exactly these.
