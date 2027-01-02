@@ -4,8 +4,9 @@
 # Provider requirements for the talos-cluster module.
 #
 # Terraform-compatible: no OpenTofu-exclusive language features, and a
-# conservative required_version floor (NOT the consumer root's >= 1.10.0,
-# which is a backend-locking concern, not a module concern) — see ADR-0016.
+# conservative required_version floor (NOT the consumer root's exact
+# OpenTofu pin, which is a CI and backend-locking concern, not a module
+# concern) — see ADR-0016.
 # The module declares required_providers only; provider CONFIGURATION lives
 # in the consumer root.
 terraform {

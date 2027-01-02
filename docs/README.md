@@ -14,7 +14,7 @@
 
 | Document | Description |
 |----------|-------------|
-| [GitOps Setup](guides/GITOPS_SETUP.md) | dflook plan/apply/drift workflows — secrets, enablement, caveats (ADR-0014) |
+| [GitOps Setup](guides/GITOPS_SETUP.md) | dflook plan/apply/drift workflows — secrets, enablement, the OpenTofu version pin and upgrades, caveats (ADR-0014) |
 | [Module rollout](guides/MODULE_ROLLOUT.md) | Consumer cutover, fixture acceptance and release gates |
 | [Cross-provider network costs](guides/CROSS_PROVIDER_NETWORK.md) | Price east-west traffic by billing pool and monitor transfer allowances |
 | [OVH BYOI Guide](guides/OVH_BYOI_GUIDE.md) | OVH Bring Your Own Image process for Talos deployment |

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright Maciej Sawicki
 
-.PHONY: init validate plan apply deploy test test-smoke test-config test-storage test-security fmt lint setup kubeconfig talosconfig status clean help
+.PHONY: tofu-version init validate plan apply deploy test test-smoke test-config test-storage test-security fmt lint setup kubeconfig talosconfig status clean help
 
 # The consumer root lives in infra/ after the module extraction (ADR-0016);
 # tofu runs there via -chdir so make targets still work from the repo root.
@@ -10,17 +10,28 @@ TOFU_DIR := infra
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
-init: ## Initialize OpenTofu providers and backend
+# infra/versions.tf pins one exact OpenTofu release (#547). OpenTofu 1.12 and
+# later no longer refuse another version for required_version in .tf files,
+# so the targets that initialize, validate, plan or apply check it here.
+tofu-version: ## Check that the local tofu is the release infra/versions.tf pins
+	@pinned="$$(python3 scripts/opentofu_version.py)" && \
+	installed="$$(tofu version -json | python3 -c 'import json, sys; print(json.load(sys.stdin)["terraform_version"])')" && \
+	if [ "$$installed" != "$$pinned" ]; then \
+		echo "tofu $$installed is installed, but infra/versions.tf pins $$pinned. See docs/guides/GITOPS_SETUP.md#opentofu-version" >&2; \
+		exit 1; \
+	fi
+
+init: tofu-version ## Initialize OpenTofu providers and backend
 	tofu -chdir=$(TOFU_DIR) init
 
-validate: ## Validate configuration and run linter
+validate: tofu-version ## Validate configuration and run linter
 	tofu -chdir=$(TOFU_DIR) validate
 	tflint --chdir=$(TOFU_DIR)
 
-plan: ## Show execution plan
+plan: tofu-version ## Show execution plan
 	tofu -chdir=$(TOFU_DIR) plan
 
-apply: ## Apply infrastructure changes
+apply: tofu-version ## Apply infrastructure changes
 	tofu -chdir=$(TOFU_DIR) apply
 
 # Single recipe (not prerequisites): prerequisite ordering is not guaranteed

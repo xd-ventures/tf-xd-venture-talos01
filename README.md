@@ -5,7 +5,7 @@
 [![CodeQL](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/codeql.yml/badge.svg)](https://github.com/xd-ventures/tf-xd-venture-talos01/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/xd-ventures/tf-xd-venture-talos01/badge)](https://scorecard.dev/viewer/?uri=github.com/xd-ventures/tf-xd-venture-talos01)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12196/badge)](https://www.bestpractices.dev/en/projects/12196/passing)
-[![OpenTofu](https://img.shields.io/badge/OpenTofu-%3E%3D1.10.0-blue.svg)](https://opentofu.org/)
+[![OpenTofu](https://img.shields.io/badge/OpenTofu-exact%20pin-blue.svg)](infra/versions.tf)
 
 This repository deploys and operates a single-node Talos Kubernetes cluster on an OVH dedicated server using OpenTofu.
 
@@ -49,7 +49,7 @@ The architecture guide covers the node's network and disk layout, the separate V
 
 ### Prerequisites
 
-- [OpenTofu](https://opentofu.org/) >= 1.10.0 (or Terraform >= 1.10 — needed for native S3 state locking)
+- [OpenTofu](https://opentofu.org/): the exact release pinned in [`infra/versions.tf`](infra/versions.tf), which CI also runs ([OpenTofu version](docs/guides/GITOPS_SETUP.md#opentofu-version)). The modules stay Terraform-compatible, but this root runs on OpenTofu.
 - OVH account with API credentials
 - Tailscale account with OAuth client (see [ADR-0008](docs/adr/0008-tailscale-authentication-strategy.md))
 - Existing OVH dedicated server
@@ -131,6 +131,7 @@ tailscale_tailnet  = "tail12345"             # Your tailnet name
 cp backend.tfvars.example backend.tfvars
 # Edit backend.tfvars with your bucket, region, and endpoint
 
+make -C .. tofu-version    # tofu must be the release infra/versions.tf pins
 tofu init -backend-config=backend.tfvars
 
 # Import your existing dedicated server into state (one-time step).
@@ -280,6 +281,7 @@ kubectl get nodes
 
 # 2. Enable the firewall (triggers a reinstall)
 # Set enable_firewall = true in terraform.tfvars
+make -C .. tofu-version    # tofu must be the release infra/versions.tf pins
 tofu apply
 
 # 3. Verify: public-IP checks should FAIL, Tailscale checks should SUCCEED
@@ -303,7 +305,8 @@ cp backend.tfvars.example backend.tfvars
 export AWS_ACCESS_KEY_ID="<your-access-key>"
 export AWS_SECRET_ACCESS_KEY="<your-secret-key>"
 
-# 3. Initialize with backend
+# 3. Initialize with backend, using the release infra/versions.tf pins
+make -C .. tofu-version
 tofu init -backend-config=backend.tfvars
 ```
 
@@ -314,12 +317,17 @@ See [ADR-0006](docs/adr/0006-remote-state-backend.md) for the decision rationale
 Contributors don't need backend credentials. Use `-backend=false` to skip remote state:
 
 ```bash
+make -C .. tofu-version     # tofu must be the release infra/versions.tf pins
 tofu init -backend=false    # works without any credentials
 tofu validate               # validate HCL syntax
 tofu fmt -check             # check formatting
 ```
 
 ## Upgrades
+
+### OpenTofu release
+
+Renovate proposes each OpenTofu upgrade as a pull request that changes the exact pin in `infra/versions.tf`, and that pull request's checks run the new release. Merge it only after every check passes and the plan shows no unexpected changes. Then bring other open infrastructure pull requests up to date with main, so that they plan with the new release, and install the same release locally. [Upgrading OpenTofu](docs/guides/GITOPS_SETUP.md#upgrading)
 
 ### Module release
 
